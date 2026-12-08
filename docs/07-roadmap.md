@@ -27,18 +27,30 @@
 - [x] `VrmAvatarAdapter` + `VrmAvatarLoader` — VRM 0.x/1.0 loading, direct-ARKit blendshape path for Perfect Sync avatars (with a post-`11000` re-apply pass so UniVRM's expression merger cannot overwrite it), expression path for default tiers, humanoid upper-body/finger posing, gesture overrides, hand-collider toggle, and rest-pose reset. Control-rig generation is disabled so it cannot stomp tracked bone rotations.
 - [x] Verified via `M2VerificationSuite.RunAll`: both sample VRMs load (`Vrm0`/`Vrm1` format read straight from the GLB JSON chunk), 18 expressions each, `jawOpen 1.0 → Aa 0.85`, `blink 1.0 → Blink 1.0`, 30° head yaw applied exactly, fist gesture curls fingers 55°, archive round-trip 1274 bytes, non-ZIP rejected.
 
-### 2.2 `.avatrack` bundle path — in progress
+### 2.2 `.avatrack` bundle path — complete and verified
 - [x] `AvaTrackManifest` — strongly typed mirror of `schemas/avatrack-manifest.schema.json` (capabilities, face mapping, spring chains/colliders, expression parameters/menu tree).
 - [x] `AvaTrackArchive` — ZIP reader/writer for `manifest.json` + `preview.png` + `avatar.bundle`, with schema validation and a typed `AvaTrackArchiveException`.
-- [ ] `AvaTrackBundleAdapter` — instantiate the bundle prefab, bind the FX `AnimatorController`, drive expressions from the manifest, and apply `AvatarProfileData` persistence.
-- [ ] `VRCPhysBone` → Burst SpringBone runtime: consume the manifest chain/collider data and instantiate the simulation.
+- [x] `AvaTrackBundleLoader` — mounts `avatar.bundle` in memory (temp-file fallback), resolves `prefabAssetPath`, instantiates, and detects the face tier from the real mesh.
+- [x] `AvaTrackBundleAdapter` — binds the bundled FX `AnimatorController`, drives Bool/Int/Float/Trigger parameters from the manifest menu, exposes the expression list, and writes ARKit blendshapes directly for Perfect Sync avatars.
+- [x] `AvaTrackSpringBoneRig` — feeds manifest chains into UniVRM's Burst/Jobs `FastSpringBoneBuffer` and registers with the shared `FastSpringBoneService` combiner. No `Vrm10Instance` required.
+- [x] Hand-touch physics — palm + finger colliders are generated from the humanoid hands and merged with manifest colliders (12 generated on the test rig).
+- [x] `HumanoidRigDriver` — one rig-posing implementation shared by both adapters (upper body, fingers, gestures, eye gaze, rest reset).
+- [x] `AvatarProfileStore` — per-avatar JSON under `persistentDataPath/profiles`, atomic (temp-file) writes, `{x,y,z}` vectors matching the schema.
+- [x] `AvaTrackAvatarHost` — loads `.vrm` or `.avatrack` by path, queues tracking frames and applies them once per frame before physics and rendering.
+- [x] Verified via `M2BundleVerificationSuite.RunAll`: builds a real humanoid prefab + FX controller + hair chain, packs a genuine AssetBundle and `.avatrack`, then proves load, 1 chain / 2 simulated joints, 12 auto-generated hand colliders, collider toggle 13 → 1 → 13, hair moving 2.3° under gravity, `Ears` toggle True/False, `TailWag` 0.75, jaw/blink blendshapes at 100, 30° head yaw, 55° gesture curl, profile round-trip, and the full host frame pipeline.
+
+> **Design note — why not a VRM spring runtime**: UniVRM's `IVrm10SpringBoneRuntime` implementations all require a `Vrm10Instance`, but the simulation core (`FastSpringBoneBuffer`, `FastSpringBoneScheduler`) is VRM-agnostic and public. Reusing it means `.avatrack` and VRM hair behave identically and stay Burst-compiled, instead of growing a second, divergent physics implementation.
+
+> **Design note — collider toggling**: UniVRM bakes collider data into native arrays and never reads `Collider.enabled`, so toggling hand collision rebuilds the buffer. The VRM adapter does the equivalent by zeroing the hand collider radii and calling `ReconstructSpringBone()`.
 
 ### 2.3 VCC Exporter — blocked
 - [ ] Build `com.avatrack.exporter` VCC Editor Window in `vcc-exporter/`: non-destructive clone, `VRCAvatarDescriptor` FX/Menu extraction, `VRCPhysBone` → SpringBone conversion, `manifest.json` + `preview.png` + `avatar.bundle` ZIP packaging.
 - **Blocker**: `vcc-exporter/Packages/manifest.json` has no VRChat SDK dependency and this machine has no network access, so `VRCAvatarDescriptor` / `VRCPhysBone` types are unavailable and the window cannot be compiled or verified. Planned approach: reflection-based SDK access so the package still compiles without the SDK present, plus a `VRC_SDK_VRCSDK3`-guarded fast path.
 
 - **Exit Criteria**: Export 3 diverse VRChat avatars + load 2 VRM avatars; hair/skirt physics, hand touch, expressions, and 52-ARKit/VRCFT/VRM auto-mapping all work.
-  - *Met for the VRM half* (2 VRM avatars load, auto-mapping + range sliders + expressions + hand gesture verified). *Pending* for the `.avatrack` half.
+  - *Met for the VRM half*: 2 VRM avatars load, auto-mapping + range sliders + expressions + hand gesture verified.
+  - *Met for the runtime `.avatrack` half*: archive → bundle → prefab → spring bones → FX → face all verified against a synthesized avatar.
+  - *Outstanding*: real VRChat avatars exported by the exporter (needs 2.3), and 3+ reference avatars for `VRCPhysBone` tuning parity.
 
 ### How to run the verification suites
 ```powershell
@@ -46,6 +58,7 @@
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M0VerificationSuite.RunAll
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M1VerificationSuite.RunAll
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2VerificationSuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2BundleVerificationSuite.RunAll
 ```
 Reports are written to `unity-app/artifacts/verification/*.json`.
 

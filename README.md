@@ -113,7 +113,7 @@ AvaTrack/
 | :--- | :--- |
 | **M0 — Technical Validation Spike** | ✅ Complete & verified (DX11 transparent Spout2 + `lilToon` bundle in Unity 6 BiRP) |
 | **M1 — Tracking Pipeline & Hybrid Fusion** | ✅ Complete & verified (MediaPipe native inference, iFacialMocap UDP, fusion router, uLipSync) |
-| **M2 — Avatar Loaders & Face Bus** | 🟡 VRM path done & verified; `.avatrack` runtime adapter and VCC exporter outstanding |
+| **M2 — Avatar Loaders & Face Bus** | ✅ VRM path **and** `.avatrack` runtime path complete & verified; VCC exporter blocked on the VRCHAT SDK |
 | **M3 — Studio UI & Outputs** | ⬜ Not started |
 | **M4 — Hardening & Release** | ⬜ Not started |
 
@@ -121,6 +121,7 @@ Every completed milestone is backed by an automated suite. Run them with:
 
 ```powershell
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2VerificationSuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2BundleVerificationSuite.RunAll
 ```
 
 Reports land in `unity-app/artifacts/verification/`. See [docs/07-roadmap.md](docs/07-roadmap.md) for the full breakdown.

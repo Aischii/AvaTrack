@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using AvaTrack.Core.Avatars;
 using AvaTrack.Core.Profiles;
 using AvaTrack.Core.Tracking;
-using UniHumanoid;
 using UniVRM10;
 using UnityEngine;
 
@@ -18,17 +17,10 @@ namespace AvaTrack.Avatars
     ///  * <b>Vrcft / VrmDefault</b> — the 52 channels are synthesized into VRM preset expression weights
     ///    and fed through UniVRM's runtime expression merger.
     /// </summary>
-    public sealed class VrmAvatarAdapter : IAvatarAdapter
+    public sealed class VrmAvatarAdapter : IAvatarAdapter, IDirectBlendshapeReapplier
     {
-        /// <summary>Local axis assumed to be the curl axis of Unity humanoid finger bones.</summary>
-        private static readonly Vector3 FingerCurlAxis = Vector3.right;
-
-        /// <summary>Execution order used by the direct-blendshape fix-up, after UniVRM's 11000.</summary>
-        public const int LateBlendshapeOrder = 12000;
-
         private readonly Vrm10Instance _instance;
-        private readonly Humanoid _humanoid;
-        private readonly Animator _animator;
+        private readonly HumanoidRigDriver _rig;
         private readonly string _avatarKey;
         private readonly AvatarFormatKind _formatKind;
         private readonly FaceTierDetection _detection;
@@ -37,11 +29,6 @@ namespace AvaTrack.Avatars
         private readonly SkinnedMeshRenderer _primaryFaceMesh;
         private readonly Dictionary<ArkitBlendshape, BlendshapeSlot> _arkitSlots =
             new Dictionary<ArkitBlendshape, BlendshapeSlot>();
-
-        private readonly Dictionary<HumanBodyBones, Quaternion> _restLocalRotations =
-            new Dictionary<HumanBodyBones, Quaternion>();
-        private readonly Dictionary<HumanBodyBones, Transform> _boneCache =
-            new Dictionary<HumanBodyBones, Transform>();
 
         private readonly List<AvatarExpressionItem> _expressions = new List<AvatarExpressionItem>();
         private readonly Dictionary<string, ExpressionKey> _expressionKeysByPresetName =
@@ -54,10 +41,14 @@ namespace AvaTrack.Avatars
         private readonly float[] _pendingDirectWeights = new float[(int)ArkitBlendshape.Count];
         private bool _hasPendingDirectWeights;
 
+        /// <summary>Original radii of hand colliders, so the physics toggle is reversible.</summary>
+        private readonly Dictionary<VRM10SpringBoneCollider, float> _savedHandColliderRadii =
+            new Dictionary<VRM10SpringBoneCollider, float>();
+
         private HandGesture? _leftGestureOverride;
         private HandGesture? _rightGestureOverride;
 
-        private VrmLateBlendshapeApplier _lateApplier;
+        private LateBlendshapeReapplier _lateApplier;
         private FaceTrackingCapability _activeFaceTier;
         private bool _disposed;
 
@@ -78,11 +69,7 @@ namespace AvaTrack.Avatars
 
             _activeFaceTier = ResolveDefaultTier(_supportedTiers);
 
-            GameObject root = instance.gameObject;
-            _animator = root.GetComponent<Animator>();
-            _humanoid = root.GetComponent<Humanoid>() ?? root.AddComponent<Humanoid>();
-
-            CaptureRestPose();
+            _rig = new HumanoidRigDriver(instance.gameObject);
             BuildArkitSlots(out _primaryFaceMesh);
             BuildExpressionCatalog();
         }
@@ -110,7 +97,7 @@ namespace AvaTrack.Avatars
 
         public GameObject RootObject => _instance != null ? _instance.gameObject : null;
 
-        public Animator HumanoidAnimator => _animator;
+        public Animator HumanoidAnimator => _rig.Animator;
 
         public IReadOnlyList<AvatarExpressionItem> Expressions => _expressions;
 
@@ -136,21 +123,7 @@ namespace AvaTrack.Avatars
                 return;
             }
 
-            ApplyBone(HumanBodyBones.Spine, bodyFrame.SpineRotation);
-            ApplyBone(HumanBodyBones.Chest, bodyFrame.ChestRotation);
-            ApplyBone(HumanBodyBones.Neck, bodyFrame.NeckRotation);
-            ApplyBone(HumanBodyBones.Head, bodyFrame.HeadRotation);
-
-            ApplyBone(HumanBodyBones.LeftShoulder, bodyFrame.LeftShoulderRotation);
-            ApplyBone(HumanBodyBones.LeftUpperArm, bodyFrame.LeftUpperArmRotation);
-            ApplyBone(HumanBodyBones.LeftLowerArm, bodyFrame.LeftLowerArmRotation);
-
-            ApplyBone(HumanBodyBones.RightShoulder, bodyFrame.RightShoulderRotation);
-            ApplyBone(HumanBodyBones.RightUpperArm, bodyFrame.RightUpperArmRotation);
-            ApplyBone(HumanBodyBones.RightLowerArm, bodyFrame.RightLowerArmRotation);
-
-            ApplyHand(false, bodyFrame.LeftHand, _leftGestureOverride);
-            ApplyHand(true, bodyFrame.RightHand, _rightGestureOverride);
+            _rig.ApplyUpperBody(bodyFrame, _leftGestureOverride, _rightGestureOverride);
         }
 
         // ------------------------------------------------------------------ face
@@ -174,7 +147,10 @@ namespace AvaTrack.Avatars
                 ApplyVrmExpressionWeights(_rangedFrame);
             }
 
-            ApplyEyeGaze(_rangedFrame);
+            if (!UsesDirectBlendshapes)
+            {
+                _rig.ApplyEyeGaze(_rangedFrame);
+            }
         }
 
         public void SetExpression(string expressionId, float weight, bool active)
@@ -184,12 +160,10 @@ namespace AvaTrack.Avatars
                 return;
             }
 
-            if (!_expressionKeysByPresetName.TryGetValue(expressionId, out ExpressionKey key))
+            if (!_expressionKeysByPresetName.TryGetValue(expressionId, out ExpressionKey key)
+                && !TryResolveExpressionKey(expressionId, out key))
             {
-                if (!TryResolveExpressionKey(expressionId, out key))
-                {
-                    return;
-                }
+                return;
             }
 
             _overrides[key] = active ? Mathf.Clamp01(weight) : 0f;
@@ -208,25 +182,58 @@ namespace AvaTrack.Avatars
             }
         }
 
+        /// <summary>
+        /// Enables or disables hand-touch collision against spring bones.
+        ///
+        /// UniVRM's spring simulation bakes collider data into a native buffer and never consults
+        /// <c>Collider.enabled</c>, so flipping <c>enabled</c> alone has no effect. The collider radius
+        /// is part of the baked data, so a zero radius plus a buffer reconstruct is the supported way
+        /// to turn hand collision off and back on without losing the original radii.
+        /// </summary>
         public void SetHandPhysicsCollision(bool enabled)
         {
-            if (_instance == null)
+            if (_instance == null || _instance.SpringBone == null)
             {
                 return;
             }
 
-            // VRM spring-bone colliders on the hands are what make hair/skirt react to touch.
+            bool changed = false;
+
             foreach (var collider in _instance.GetComponentsInChildren<VRM10SpringBoneCollider>(true))
             {
-                if (collider == null)
+                if (collider == null || !IsUnderHand(collider.transform))
                 {
                     continue;
                 }
 
-                if (IsUnderHand(collider.transform))
+                if (!_savedHandColliderRadii.TryGetValue(collider, out float originalRadius))
                 {
-                    collider.enabled = enabled;
+                    originalRadius = collider.Radius;
+                    _savedHandColliderRadii[collider] = originalRadius;
                 }
+
+                float targetRadius = enabled ? originalRadius : 0f;
+                if (!Mathf.Approximately(collider.Radius, targetRadius))
+                {
+                    collider.Radius = targetRadius;
+                    changed = true;
+                }
+
+                collider.enabled = enabled;
+            }
+
+            if (!changed)
+            {
+                return;
+            }
+
+            try
+            {
+                _instance.Runtime?.SpringBone?.ReconstructSpringBone();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[VrmAvatarAdapter] Spring bone reconstruct failed: {ex.Message}");
             }
         }
 
@@ -237,15 +244,7 @@ namespace AvaTrack.Avatars
                 return;
             }
 
-            foreach (var pair in _restLocalRotations)
-            {
-                Transform bone = GetBone(pair.Key);
-                if (bone != null)
-                {
-                    bone.localRotation = pair.Value;
-                }
-            }
-
+            _rig.ResetToRest();
             ClearDirectBlendshapes();
             _overrides.Clear();
 
@@ -265,145 +264,6 @@ namespace AvaTrack.Avatars
             if (supported.HasFlag(FaceTrackingCapability.PerfectSync)) return FaceTrackingCapability.PerfectSync;
             if (supported.HasFlag(FaceTrackingCapability.Vrcft)) return FaceTrackingCapability.Vrcft;
             return FaceTrackingCapability.VrmDefault;
-        }
-
-        private void CaptureRestPose()
-        {
-            foreach (HumanBodyBones bone in Enum.GetValues(typeof(HumanBodyBones)))
-            {
-                if (bone == HumanBodyBones.LastBone)
-                {
-                    continue;
-                }
-
-                Transform transform = GetBone(bone);
-                if (transform != null)
-                {
-                    _restLocalRotations[bone] = transform.localRotation;
-                }
-            }
-        }
-
-        private Transform GetBone(HumanBodyBones bone)
-        {
-            if (_boneCache.TryGetValue(bone, out Transform cached))
-            {
-                return cached;
-            }
-
-            Transform resolved = _humanoid != null ? _humanoid.GetBoneTransform(bone) : null;
-            if (resolved == null && _animator != null && _animator.isHuman)
-            {
-                resolved = _animator.GetBoneTransform(bone);
-            }
-
-            _boneCache[bone] = resolved;
-            return resolved;
-        }
-
-        private void ApplyBone(HumanBodyBones bone, Quaternion delta)
-        {
-            Transform transform = GetBone(bone);
-            if (transform == null)
-            {
-                return;
-            }
-
-            Quaternion rest = _restLocalRotations.TryGetValue(bone, out Quaternion stored)
-                ? stored
-                : Quaternion.identity;
-            transform.localRotation = rest * delta;
-        }
-
-        private void ApplyHand(bool isRight, HandPoseFrame hand, HandGesture? gestureOverride)
-        {
-            if (hand == null)
-            {
-                return;
-            }
-
-            if (gestureOverride.HasValue)
-            {
-                ApplyGesture(isRight, gestureOverride.Value);
-                return;
-            }
-
-            if (!hand.IsTracked)
-            {
-                return;
-            }
-
-            for (int finger = 0; finger < 5; finger++)
-            {
-                for (int joint = 0; joint < 3; joint++)
-                {
-                    Quaternion delta = hand.FingerRotations[finger * 3 + joint];
-                    if (delta == Quaternion.identity)
-                    {
-                        continue;
-                    }
-
-                    HumanBodyBones bone = FingerBone(isRight, finger, joint);
-                    ApplyBone(bone, delta);
-                }
-            }
-        }
-
-        private void ApplyGesture(bool isRight, HandGesture gesture)
-        {
-            float[] curls = GestureCurls(gesture);
-            if (curls == null)
-            {
-                return;
-            }
-
-            for (int finger = 0; finger < 5; finger++)
-            {
-                float curl = curls[finger];
-                for (int joint = 0; joint < 3; joint++)
-                {
-                    HumanBodyBones bone = FingerBone(isRight, finger, joint);
-                    float angle = curl * (joint == 0 ? 55f : joint == 1 ? 65f : 40f);
-                    ApplyBone(bone, Quaternion.AngleAxis(angle, FingerCurlAxis));
-                }
-            }
-        }
-
-        /// <summary>Per-finger curl amount (0 = straight, 1 = fully closed) for the 8 documented gestures.</summary>
-        private static float[] GestureCurls(HandGesture gesture)
-        {
-            switch (gesture)
-            {
-                case HandGesture.Neutral:
-                    return new[] { 0f, 0f, 0f, 0f, 0f };
-                case HandGesture.Fist:
-                    return new[] { 0.8f, 1f, 1f, 1f, 1f };
-                case HandGesture.Open:
-                    return new[] { 0f, 0f, 0f, 0f, 0f };
-                case HandGesture.Point:
-                    return new[] { 0.7f, 0f, 1f, 1f, 1f };
-                case HandGesture.Victory:
-                    return new[] { 0.7f, 0f, 0f, 1f, 1f };
-                case HandGesture.RockNRoll:
-                    return new[] { 0.7f, 0f, 1f, 0f, 1f };
-                case HandGesture.FingerGun:
-                    return new[] { 0f, 0f, 1f, 1f, 1f };
-                case HandGesture.ThumbsUp:
-                    return new[] { 0f, 1f, 1f, 1f, 1f };
-                default:
-                    return null;
-            }
-        }
-
-        private static HumanBodyBones FingerBone(bool isRight, int finger, int joint)
-        {
-            // Enum layout: 5 fingers * 3 joints per hand, Thumb -> Little, Proximal -> Distal.
-            int baseIndex = isRight
-                ? (int)HumanBodyBones.RightThumbProximal
-                : (int)HumanBodyBones.LeftThumbProximal;
-
-            // Unity humanoid orders each finger as Proximal, Intermediate, Distal, then spread poses.
-            return (HumanBodyBones)(baseIndex + finger * 3 + joint);
         }
 
         private void BuildArkitSlots(out SkinnedMeshRenderer primaryMesh)
@@ -499,7 +359,7 @@ namespace AvaTrack.Avatars
             {
                 float weight = frame.GetWeight(pair.Key) * 100f;
                 _pendingDirectWeights[(int)pair.Key] = weight;
-                pair.Value.Set(weight);
+                pair.Value.SetRaw(weight);
             }
 
             _hasPendingDirectWeights = true;
@@ -510,7 +370,7 @@ namespace AvaTrack.Avatars
         {
             foreach (var pair in _arkitSlots)
             {
-                pair.Value.Set(0f);
+                pair.Value.SetRaw(0f);
             }
 
             Array.Clear(_pendingDirectWeights, 0, _pendingDirectWeights.Length);
@@ -526,12 +386,12 @@ namespace AvaTrack.Avatars
 
             // UniVRM's expression merger runs at execution order 11000 and would overwrite the
             // direct ARKit weights, so the same values are re-applied from a later order.
-            _lateApplier = _instance.gameObject.GetComponent<VrmLateBlendshapeApplier>()
-                ?? _instance.gameObject.AddComponent<VrmLateBlendshapeApplier>();
+            _lateApplier = _instance.gameObject.GetComponent<LateBlendshapeReapplier>()
+                ?? _instance.gameObject.AddComponent<LateBlendshapeReapplier>();
             _lateApplier.Bind(this);
         }
 
-        internal void ReapplyDirectBlendshapes()
+        public void ReapplyDirectBlendshapes()
         {
             if (!_hasPendingDirectWeights)
             {
@@ -543,7 +403,7 @@ namespace AvaTrack.Avatars
                 int index = (int)pair.Key;
                 if (index >= 0 && index < _pendingDirectWeights.Length)
                 {
-                    pair.Value.Set(_pendingDirectWeights[index]);
+                    pair.Value.SetRaw(_pendingDirectWeights[index]);
                 }
             }
         }
@@ -557,23 +417,23 @@ namespace AvaTrack.Avatars
 
             VrmExpressionWeights w = ArkitToVrmExpression.Synthesize(frame);
 
-            SetIfPresent(expression, ExpressionKey.BlinkLeft, w.BlinkLeft);
-            SetIfPresent(expression, ExpressionKey.BlinkRight, w.BlinkRight);
-            SetIfPresent(expression, ExpressionKey.Blink, w.Blink);
-            SetIfPresent(expression, ExpressionKey.Aa, w.Aa);
-            SetIfPresent(expression, ExpressionKey.Ih, w.Ih);
-            SetIfPresent(expression, ExpressionKey.Ou, w.Ou);
-            SetIfPresent(expression, ExpressionKey.Ee, w.Ee);
-            SetIfPresent(expression, ExpressionKey.Oh, w.Oh);
-            SetIfPresent(expression, ExpressionKey.Happy, w.Happy);
-            SetIfPresent(expression, ExpressionKey.Angry, w.Angry);
-            SetIfPresent(expression, ExpressionKey.Sad, w.Sad);
-            SetIfPresent(expression, ExpressionKey.Relaxed, w.Relaxed);
-            SetIfPresent(expression, ExpressionKey.Surprised, w.Surprised);
-            SetIfPresent(expression, ExpressionKey.LookUp, w.LookUp);
-            SetIfPresent(expression, ExpressionKey.LookDown, w.LookDown);
-            SetIfPresent(expression, ExpressionKey.LookLeft, w.LookLeft);
-            SetIfPresent(expression, ExpressionKey.LookRight, w.LookRight);
+            expression.SetWeight(ExpressionKey.BlinkLeft, w.BlinkLeft);
+            expression.SetWeight(ExpressionKey.BlinkRight, w.BlinkRight);
+            expression.SetWeight(ExpressionKey.Blink, w.Blink);
+            expression.SetWeight(ExpressionKey.Aa, w.Aa);
+            expression.SetWeight(ExpressionKey.Ih, w.Ih);
+            expression.SetWeight(ExpressionKey.Ou, w.Ou);
+            expression.SetWeight(ExpressionKey.Ee, w.Ee);
+            expression.SetWeight(ExpressionKey.Oh, w.Oh);
+            expression.SetWeight(ExpressionKey.Happy, w.Happy);
+            expression.SetWeight(ExpressionKey.Angry, w.Angry);
+            expression.SetWeight(ExpressionKey.Sad, w.Sad);
+            expression.SetWeight(ExpressionKey.Relaxed, w.Relaxed);
+            expression.SetWeight(ExpressionKey.Surprised, w.Surprised);
+            expression.SetWeight(ExpressionKey.LookUp, w.LookUp);
+            expression.SetWeight(ExpressionKey.LookDown, w.LookDown);
+            expression.SetWeight(ExpressionKey.LookLeft, w.LookLeft);
+            expression.SetWeight(ExpressionKey.LookRight, w.LookRight);
 
             // Explicit expression overrides win over tracked weights.
             foreach (var pair in _overrides)
@@ -583,38 +443,6 @@ namespace AvaTrack.Avatars
                     expression.SetWeight(pair.Key, pair.Value);
                 }
             }
-        }
-
-        private void ApplyEyeGaze(UnifiedFaceFrame frame)
-        {
-            // Eye bone gaze is driven by the VRM look-at runtime when expressions are used; for the
-            // direct-blendshape path the look-at blendshapes already carry the gaze.
-            if (UsesDirectBlendshapes)
-            {
-                return;
-            }
-
-            Transform leftEye = GetBone(HumanBodyBones.LeftEye);
-            Transform rightEye = GetBone(HumanBodyBones.RightEye);
-            if (leftEye == null && rightEye == null)
-            {
-                return;
-            }
-
-            Quaternion leftRest = _restLocalRotations.TryGetValue(HumanBodyBones.LeftEye, out Quaternion lr)
-                ? lr
-                : Quaternion.identity;
-            Quaternion rightRest = _restLocalRotations.TryGetValue(HumanBodyBones.RightEye, out Quaternion rr)
-                ? rr
-                : Quaternion.identity;
-
-            if (leftEye != null) leftEye.localRotation = leftRest * frame.LeftEyeRotation;
-            if (rightEye != null) rightEye.localRotation = rightRest * frame.RightEyeRotation;
-        }
-
-        private static void SetIfPresent(Vrm10RuntimeExpression expression, ExpressionKey key, float weight)
-        {
-            expression.SetWeight(key, weight);
         }
 
         private bool TrySetRuntimeWeight(ExpressionKey key, float weight)
@@ -651,16 +479,6 @@ namespace AvaTrack.Avatars
 
         private bool TryResolveExpressionKey(string expressionId, out ExpressionKey key)
         {
-            foreach (var pair in _expressionKeysByPresetName)
-            {
-                if (string.Equals(pair.Key, expressionId, StringComparison.OrdinalIgnoreCase))
-                {
-                    key = pair.Value;
-                    return true;
-                }
-            }
-
-            // Custom clips are addressed by their clip name in the VRM object.
             VRM10Object vrm = _instance.Vrm;
             if (vrm != null && vrm.Expression != null)
             {
@@ -682,10 +500,8 @@ namespace AvaTrack.Avatars
 
         private bool IsUnderHand(Transform transform)
         {
-            Transform left = GetBone(HumanBodyBones.LeftHand);
-            Transform right = GetBone(HumanBodyBones.RightHand);
-
-            return IsAncestorOf(left, transform) || IsAncestorOf(right, transform);
+            return IsAncestorOf(_rig.GetBone(HumanBodyBones.LeftHand), transform)
+                   || IsAncestorOf(_rig.GetBone(HumanBodyBones.RightHand), transform);
         }
 
         private static bool IsAncestorOf(Transform ancestor, Transform candidate)
@@ -717,51 +533,11 @@ namespace AvaTrack.Avatars
             _disposed = true;
 
             _arkitSlots.Clear();
-            _boneCache.Clear();
-            _restLocalRotations.Clear();
             _overrides.Clear();
             _runtimeKeys.Clear();
             _expressionKeysByPresetName.Clear();
             _expressions.Clear();
-        }
-
-        private readonly struct BlendshapeSlot
-        {
-            private readonly SkinnedMeshRenderer _renderer;
-            private readonly int _index;
-
-            public BlendshapeSlot(SkinnedMeshRenderer renderer, int index)
-            {
-                _renderer = renderer;
-                _index = index;
-            }
-
-            public void Set(float weight)
-            {
-                if (_renderer != null)
-                {
-                    _renderer.SetBlendShapeWeight(_index, weight);
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Re-applies direct ARKit blendshape weights after UniVRM's runtime expression pass (order 11000).
-    /// </summary>
-    [DefaultExecutionOrder(VrmAvatarAdapter.LateBlendshapeOrder)]
-    public sealed class VrmLateBlendshapeApplier : MonoBehaviour
-    {
-        private VrmAvatarAdapter _adapter;
-
-        internal void Bind(VrmAvatarAdapter adapter)
-        {
-            _adapter = adapter;
-        }
-
-        private void LateUpdate()
-        {
-            _adapter?.ReapplyDirectBlendshapes();
+            _savedHandColliderRadii.Clear();
         }
     }
 }

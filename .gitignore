@@ -71,6 +71,10 @@ unity-app/Assets/StreamingAssets/MediaPipeModels/*.task
 # Milestone 2 VRM verification fixtures (auto-staged from the uLipSync package by the suite)
 unity-app/Assets/StreamingAssets/M2/
 
+# Synthesized verification fixtures (prefab, mesh, FX controller, built AssetBundle)
+unity-app/Assets/AvaTrackFixtures/
+unity-app/Assets/AvaTrackFixtures.meta
+
 # Verification run output (logs + JSON reports + archive scratch space)
 unity-app/artifacts/
 unity-app/Logs/
