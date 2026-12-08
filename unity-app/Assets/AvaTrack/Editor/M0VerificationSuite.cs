@@ -124,6 +124,13 @@ namespace AvaTrack.Editor
                 AssetDatabase.CreateFolder("Assets/AvaTrack", "Scenes");
             }
 
+            // Unity assigns fresh fileIDs on every scene save, so rebuilding an already-correct
+            // scene would dirty source control on every verification run. Reuse it when valid.
+            if (TryOpenExistingSmokeScene())
+            {
+                return;
+            }
+
             RenderTexture rt = AssetDatabase.LoadAssetAtPath<RenderTexture>(CaptureRtPath);
             if (rt == null)
             {
@@ -200,6 +207,47 @@ namespace AvaTrack.Editor
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>
+        /// Opens <c>M0_SmokeTest.unity</c> when it already contains the full capture rig, so repeat
+        /// verification runs do not rewrite the scene (and dirty git) for nothing.
+        /// </summary>
+        private static bool TryOpenExistingSmokeScene()
+        {
+            if (!File.Exists(ScenePath))
+            {
+                return false;
+            }
+
+            Scene existing = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+
+            bool hasCaptureCamera = false;
+            bool hasRunner = false;
+
+            foreach (GameObject root in existing.GetRootGameObjects())
+            {
+                if (root.GetComponent<M0RuntimeSmokeRunner>() != null)
+                {
+                    hasRunner = true;
+                }
+
+                Camera camera = root.GetComponent<Camera>();
+                if (camera != null
+                    && camera.targetTexture != null
+                    && camera.GetComponent<SpoutOutputSink>() != null)
+                {
+                    hasCaptureCamera = true;
+                }
+            }
+
+            if (!hasCaptureCamera || !hasRunner)
+            {
+                return false;
+            }
+
+            Debug.Log($"[M0VerificationSuite] Reusing existing smoke scene at {ScenePath}.");
+            return true;
         }
 
         private static SpoutResources FindSpoutResources()
