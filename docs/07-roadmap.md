@@ -1,0 +1,65 @@
+# 07 — Phased Development Roadmap
+
+## Milestone 0 — Technical Validation Spike
+**Goal**: De-risk the two hardest technical assumptions before building full features.
+- [x] Create Unity 6 (`6000.6.11f1`, BiRP, Windows x64, Direct3D 11) host project in `unity-app/`.
+- [x] Install `UniVRM` (`v0.131.4`), `MediaPipeUnityPlugin` (`v0.16.3`), and `KlakSpout` (`2.0.6`).
+- [x] **Smoke Test A (Automated Pipeline)**: Created `M0_SmokeTest.unity` with `1920x1080` `ARGB32` transparent `CaptureCamera` wired to `SpoutOutputSink` (`keepAlpha = true`, DX11 verified) + `Vrm10.LoadPathAsync` runner (`M0RuntimeSmokeRunner`). *(Interactive OBS visual check can be tested by opening `M0_SmokeTest.unity` in Unity 6 and pressing Play.)*
+- [x] **Smoke Test B**: Built `m0_liltoon_test.bundle` (`lilToon 2.4.1`) in Unity `2022.3.22f1` (`vcc-exporter/`) and verified in Unity `6000.6.11f1` BiRP (`M0VerificationSuite.RunAll`): `shader = "lilToon"`, `isSupported = true`, `sampledMagentaPixels = 0`, `cornerAlpha = 0.0`.
+- **Exit Criteria**: Both VRM runtime API (`UniVRM10.Vrm10`) and Unity `2022.3.22f1` BiRP `lilToon` AssetBundle render cleanly on Direct3D 11 with transparent alpha in Unity `6000.6.11f1`.
+
+## Milestone 1 — Core Tracking Pipeline & Hybrid Fusion
+**Goal**: Reliable, low-latency tracking into `UnifiedFaceFrame` and `UnifiedUpperBodyFrame`.
+- [x] Implement `MediaPipeTrackingSource` + `MediaPipeRigSolver` (Face 52 blendshapes + Upper-body Pose + Hands, `Lite`/`Full` Pose tier, mirror & Z-depth scaling, official `.task` models via `scripts/download-mediapipe-models.ps1`).
+- [x] Implement `IFacialMocapUdpSource` + `IFacialMocapParser` (port `49983` parser + double-buffered thread-safe exchange + wake handshake).
+- [x] Implement `ULipSyncAudioSource` (`com.hecomi.ulipsync` `v3.1.4` Burst vowel extraction).
+- [x] Implement `TrackingFusionRouter` (`WebcamOnly`, `IPhoneOnly`, `Hybrid` with automatic iPhone->webcam failover), `OneEuroFilter`, Motion Style multipliers, and `AwayModeController`.
+- [x] Implement `CalibrationController` (1-click 3s Body/Face Neutral baseline + 10s Expression Range capture).
+- **Exit Criteria**: Verified in Unity `6000.6.11f1` via `M1VerificationSuite.RunAll` (exit code `0`, UDP loopback, native MediaPipe `.task` inference, rig solver, calibration, Hybrid failover, `uLipSync` blend, `OneEuroFilter` jitter attenuation, and Away Mode).
+
+## Milestone 2 — Avatar Loaders, 52-ARKit Face Bus & VCC Exporter
+**Goal**: Both `.vrm` and VRChat `.avatrack` avatars look and move accurately.
+
+### 2.1 VRM avatar path — complete and verified
+- [x] `FaceTierDetector` (`AvaTrack.Core`) — 3-tier auto-detection from blendshape names: `>= 35/52` ARKit channels → `PerfectSync`; Unified-Expression-only markers (`EyeClosedLeft`, `LipPressLeft`, …) → `Vrcft`; VRM/VRChat stock names (`Blink_L`, `Joy`, `A/I/U/E/O`, `vrc.v_*`) → `VrmDefault`. Name matching reuses the same normalizer as the 52-ARKit bus, so `eye_blink_left` / `EyeBlinkLeft` / `eyeblinkleft` all resolve.
+- [x] `FaceRangeMapper` — per-avatar min/max sliders per docs/02 §3 group (`Eyelids`, `Gaze`, `Brows`, `Cheeks`, `Mouth Open`, `Mouth Lateral`); a non-mutating `ApplyTo` overload keeps the raw tracking frame intact for fusion/debug overlays.
+- [x] `ArkitToVrmExpression` — Tier-3 synthesis of the 17 VRM preset expressions (5 vowels, 5 emotions, 3 blink, 4 look) from the 52 ARKit channels, clamped to `[0,1]`.
+- [x] `VrmAvatarAdapter` + `VrmAvatarLoader` — VRM 0.x/1.0 loading, direct-ARKit blendshape path for Perfect Sync avatars (with a post-`11000` re-apply pass so UniVRM's expression merger cannot overwrite it), expression path for default tiers, humanoid upper-body/finger posing, gesture overrides, hand-collider toggle, and rest-pose reset. Control-rig generation is disabled so it cannot stomp tracked bone rotations.
+- [x] Verified via `M2VerificationSuite.RunAll`: both sample VRMs load (`Vrm0`/`Vrm1` format read straight from the GLB JSON chunk), 18 expressions each, `jawOpen 1.0 → Aa 0.85`, `blink 1.0 → Blink 1.0`, 30° head yaw applied exactly, fist gesture curls fingers 55°, archive round-trip 1274 bytes, non-ZIP rejected.
+
+### 2.2 `.avatrack` bundle path — in progress
+- [x] `AvaTrackManifest` — strongly typed mirror of `schemas/avatrack-manifest.schema.json` (capabilities, face mapping, spring chains/colliders, expression parameters/menu tree).
+- [x] `AvaTrackArchive` — ZIP reader/writer for `manifest.json` + `preview.png` + `avatar.bundle`, with schema validation and a typed `AvaTrackArchiveException`.
+- [ ] `AvaTrackBundleAdapter` — instantiate the bundle prefab, bind the FX `AnimatorController`, drive expressions from the manifest, and apply `AvatarProfileData` persistence.
+- [ ] `VRCPhysBone` → Burst SpringBone runtime: consume the manifest chain/collider data and instantiate the simulation.
+
+### 2.3 VCC Exporter — blocked
+- [ ] Build `com.avatrack.exporter` VCC Editor Window in `vcc-exporter/`: non-destructive clone, `VRCAvatarDescriptor` FX/Menu extraction, `VRCPhysBone` → SpringBone conversion, `manifest.json` + `preview.png` + `avatar.bundle` ZIP packaging.
+- **Blocker**: `vcc-exporter/Packages/manifest.json` has no VRChat SDK dependency and this machine has no network access, so `VRCAvatarDescriptor` / `VRCPhysBone` types are unavailable and the window cannot be compiled or verified. Planned approach: reflection-based SDK access so the package still compiles without the SDK present, plus a `VRC_SDK_VRCSDK3`-guarded fast path.
+
+- **Exit Criteria**: Export 3 diverse VRChat avatars + load 2 VRM avatars; hair/skirt physics, hand touch, expressions, and 52-ARKit/VRCFT/VRM auto-mapping all work.
+  - *Met for the VRM half* (2 VRM avatars load, auto-mapping + range sliders + expressions + hand gesture verified). *Pending* for the `.avatrack` half.
+
+### How to run the verification suites
+```powershell
+# From the repository root. Exit code 0 = all checks passed.
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M0VerificationSuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M1VerificationSuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2VerificationSuite.RunAll
+```
+Reports are written to `unity-app/artifacts/verification/*.json`.
+
+## Milestone 3 — Easy-First Studio UI & All Outputs
+**Goal**: Complete single-app experience with zero-clutter streaming.
+- [ ] Build UI Toolkit (`UXML`/`USS`) layout: Dark Studio + Light theme, collapsible 3-step Setup Sidebar, Simple/Advanced toggle, Inspector drawer, Expression Radial Wheel, and Hand Gesture strip.
+- [ ] Implement Virtual Webcam sink (`UnityCapture`) and Win32 Transparent Click-Through Desktop Overlay (`Alt + O`).
+- [ ] Build **Thumbnail / Photo Studio Mode** (pose freeze/presets, 3-point lighting rig, FOV/view save, 1080p/4K transparent PNG export).
+- [ ] Add optional VMC/OSC interop under Advanced settings.
+- **Exit Criteria**: A first-time user can launch AvaTrack, drop an avatar, calibrate in 1 click, and send a transparent feed to OBS (or export a 4K thumbnail PNG) without touching Advanced settings.
+
+## Milestone 4 — Hardening, Profiling & Release
+**Goal**: Production stability and clean distribution.
+- [ ] Profile CPU/GPU frame budget on mid-range hardware (`< 8 ms` Unity frame time at 1080p60).
+- [ ] Handle edge cases: webcam unplug/replug, iPhone Wi-Fi drop, corrupted `.avatrack`/`.vrm` error toast, automatic CPU fallback.
+- [ ] Package standalone Windows x64 installer/portable zip + VCC VPM repository JSON for `com.avatrack.exporter`.
+- **Exit Criteria**: Verified 2-hour continuous streaming soak test with zero memory leaks or crashes.

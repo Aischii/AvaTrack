@@ -1,0 +1,30 @@
+{
+  "name": "AvaTrack.Editor",
+  "rootNamespace": "AvaTrack.Editor",
+  "references": [
+    "AvaTrack.Core",
+    "AvaTrack.Tracking",
+    "AvaTrack.Avatars",
+    "AvaTrack.Outputs",
+    "Klak.Spout.Runtime",
+    "Klak.Spout.Editor",
+    "VRM10",
+    "VRM",
+    "UniGLTF",
+    "UniGLTF.Utils",
+    "UniHumanoid",
+    "Mediapipe.Runtime",
+    "uLipSync.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
