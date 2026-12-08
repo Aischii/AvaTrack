@@ -77,6 +77,7 @@ flowchart LR
 | [05 — Outputs & Thumbnail Studio](docs/05-outputs-and-thumbnail-studio.md) | Alpha-preserving dual-camera pipeline, Spout2 (DX11), Virtual Webcam, Desktop Overlay, and 4K PNG Photo Studio |
 | [06 — Tech Stack & References](docs/06-tech-stack-and-references.md) | Zero-paid-dependency package manifest, GitHub reference comparison, and Risk Register |
 | [07 — Roadmap](docs/07-roadmap.md) | Phased delivery milestones (M0 Spike -> M4 Release Polish) with explicit exit criteria |
+| [08 — Collaborative Rooms](docs/08-collab-and-multi-user.md) | Multi-user shared-3D collab design: relay, wire protocol, rooms/slots, stage & camera, deployment |
 
 ---
 
@@ -116,6 +117,8 @@ AvaTrack/
 | **M2 — Avatar Loaders & Face Bus** | ✅ VRM path **and** `.avatrack` runtime path complete & verified; VCC exporter blocked on the VRCHAT SDK |
 | **M3 — Studio UI & Outputs** | ⬜ Not started |
 | **M4 — Hardening & Release** | ⬜ Not started |
+| **M5 — Collaborative Rooms** | 📋 Planned ([design](docs/08-collab-and-multi-user.md)) |
+| **M6 — Video Compositing Collab** | 📋 Planned, not built |
 
 Every completed milestone is backed by an automated suite. Run them with:
 

@@ -76,3 +76,22 @@ Reports are written to `unity-app/artifacts/verification/*.json`.
 - [ ] Handle edge cases: webcam unplug/replug, iPhone Wi-Fi drop, corrupted `.avatrack`/`.vrm` error toast, automatic CPU fallback.
 - [ ] Package standalone Windows x64 installer/portable zip + VCC VPM repository JSON for `com.avatrack.exporter`.
 - **Exit Criteria**: Verified 2-hour continuous streaming soak test with zero memory leaks or crashes.
+
+## Milestone 5 — Collaborative Rooms (Shared 3D Collab)
+**Goal**: Several VTubers appear together in one stream. Full design in [08 — Collaborative Rooms](08-collab-and-multi-user.md).
+- [ ] **M5.0** `AvaTrack.Collab.Protocol` (shared `netstandard2.1` wire format) + .NET 8 WebSocket relay + multi-arch Docker/Caddy deployment for a self-hosted Armbian box.
+- [ ] **M5.1** Join by room code, 4 slots (1 host + 3 guests), avatar matching by `avatarId`, placeholder + prompt when a file is missing.
+- [ ] **M5.2** Pose streaming at 30 Hz with a 100 ms interpolation buffer and a full late-join snapshot.
+- [ ] **M5.3** Remote avatar spawn/apply/recycle through the existing `AvaTrackAvatarHost` + adapters (spring bones, FX, face tiers).
+- [ ] **M5.4** Stage presets with per-avatar nudge; host camera by default, host-granted per-guest own-camera output.
+- [ ] **M5.5** Kick, lock, reconnect-to-slot, and room status UI.
+- [ ] **M5.6** 4-avatar performance pass against the M4 frame budget.
+- **Explicitly out of scope**: voice (Discord), avatar file transfer, video compositing, VMC guests, >4 participants.
+- **Exit Criteria**: Four machines join one room over `wss://`, each renders the other three live, a granted guest can stream their own camera, and 4 avatars hold 1080p60 on the reference machine.
+
+## Milestone 6 — Video Compositing Collab (planned, not built)
+**Goal**: Guests who cannot share avatar files still join a stream.
+- [ ] Transparent or chroma-keyed per-guest video composited into 2D layout templates (the ColaV model).
+- [ ] Alpha strategy in preference order: VP9/AV1 alpha → separate alpha-mask stream → chroma key.
+- [ ] Reuses the M0 alpha-preserving capture camera and Spout2 sink.
+- **Note**: M5 is designed not to block this — the protocol is versioned and the room/slot model is transport-agnostic.
