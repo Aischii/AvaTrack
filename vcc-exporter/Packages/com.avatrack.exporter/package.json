@@ -1,0 +1,14 @@
+{
+  "name": "com.avatrack.exporter",
+  "displayName": "AvaTrack VRChat Avatar Exporter",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "description": "Exports VRChat avatars (lilToon/Poiyomi materials, FX expressions, and VRCPhysBones converted to SpringBones) into standalone .avatrack bundles for AvaTrack.",
+  "author": {
+    "name": "AvaTrack Contributors"
+  },
+  "license": "MIT",
+  "vpmDependencies": {
+    "com.vrchat.avatars": ">=3.7.0"
+  }
+}

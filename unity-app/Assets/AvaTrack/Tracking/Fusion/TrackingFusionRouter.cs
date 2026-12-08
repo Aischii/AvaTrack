@@ -1,0 +1,395 @@
+using System;
+using AvaTrack.Core.Tracking;
+using AvaTrack.Tracking.Calibration;
+using UnityEngine;
+
+namespace AvaTrack.Tracking.Fusion
+{
+    /// <summary>
+    /// Combines webcam MediaPipe, iFacialMocap UDP, and uLipSync audio into smoothed unified frames.
+    /// Supports WebcamOnly, IPhoneOnly, and Hybrid mode (with automatic face failover on iPhone dropout).
+    /// </summary>
+    public sealed class TrackingFusionRouter : ITrackingFusionRouter
+    {
+        private const double IPhoneStaleThresholdSeconds = 0.15;
+
+        private readonly IFaceTrackingSource _webcamFace;
+        private readonly IFaceTrackingSource _iphoneFace;
+        private readonly IBodyTrackingSource _webcamBody;
+        private readonly ILipSyncSource _lipSync;
+        private readonly CalibrationController _calibration;
+        private readonly AwayModeController _awayMode = new AwayModeController();
+
+        private readonly UnifiedFaceFrame _rawFace = new UnifiedFaceFrame();
+        private readonly UnifiedFaceFrame _webcamFaceScratch = new UnifiedFaceFrame();
+        private readonly UnifiedFaceFrame _iphoneFaceScratch = new UnifiedFaceFrame();
+        private readonly UnifiedUpperBodyFrame _rawBody = new UnifiedUpperBodyFrame();
+
+        // Filter bank
+        private readonly OneEuroFilter[] _faceFilters = new OneEuroFilter[(int)ArkitBlendshape.Count];
+        private readonly OneEuroFilterQuaternion _headRotFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterVector3 _headPosFilter = new OneEuroFilterVector3();
+        private readonly OneEuroFilterQuaternion _leftEyeFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _rightEyeFilter = new OneEuroFilterQuaternion();
+
+        private readonly OneEuroFilterQuaternion _spineFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _chestFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _neckFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _bodyHeadFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterVector3 _rootPosFilter = new OneEuroFilterVector3();
+
+        private readonly OneEuroFilterQuaternion _lShoulderFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _lUpperArmFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _lLowerArmFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _lWristFilter = new OneEuroFilterQuaternion();
+
+        private readonly OneEuroFilterQuaternion _rShoulderFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _rUpperArmFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _rLowerArmFilter = new OneEuroFilterQuaternion();
+        private readonly OneEuroFilterQuaternion _rWristFilter = new OneEuroFilterQuaternion();
+
+        private ResponsivenessPreset _responsiveness = ResponsivenessPreset.Snappy;
+        private double _lastIphonePacketTime = -999.0;
+        private double _lastIphoneStampSeen = -999.0;
+        private double _lastAnyTrackingTime = -999.0;
+
+        public TrackingSourceMode ActiveMode { get; set; } = TrackingSourceMode.WebcamOnly;
+        public MotionStylePreset MotionStyle { get; set; } = MotionStylePreset.Normal;
+        public LipSyncBlendMode LipSyncMode { get; set; } = LipSyncBlendMode.MaxBlend;
+        public bool IsAwayModeActive
+        {
+            get => _awayMode.IsAwayModeActive;
+            set => _awayMode.IsAwayModeActive = value;
+        }
+        public bool IsUsingIPhoneFailover { get; private set; }
+        public float AwayBlendWeight => _awayMode.AwayBlendWeight;
+
+        public float CustomTorsoMultiplier { get; set; } = 1.0f;
+        public float CustomZDepthMultiplier { get; set; } = 1.0f;
+
+        public ResponsivenessPreset Responsiveness
+        {
+            get => _responsiveness;
+            set
+            {
+                if (_responsiveness != value)
+                {
+                    _responsiveness = value;
+                    ApplyResponsivenessToFilters(value);
+                }
+            }
+        }
+
+        public TrackingFusionRouter(
+            IFaceTrackingSource webcamFace,
+            IFaceTrackingSource iphoneFace,
+            IBodyTrackingSource webcamBody,
+            ILipSyncSource lipSync,
+            CalibrationController calibration = null)
+        {
+            _webcamFace = webcamFace;
+            _iphoneFace = iphoneFace;
+            _webcamBody = webcamBody;
+            _lipSync = lipSync;
+            _calibration = calibration ?? new CalibrationController();
+
+            for (int i = 0; i < _faceFilters.Length; i++)
+            {
+                _faceFilters[i] = new OneEuroFilter();
+            }
+            ApplyResponsivenessToFilters(_responsiveness);
+        }
+
+        public void Tick(double currentTimeSeconds, UnifiedFaceFrame outFace, UnifiedUpperBodyFrame outBody)
+        {
+            bool hasFace = ResolveFaceSource(currentTimeSeconds);
+            bool hasBody = ResolveBodySource();
+
+            if (hasFace || hasBody)
+            {
+                _lastAnyTrackingTime = currentTimeSeconds;
+            }
+
+            // Sample active calibration sessions before applying offsets
+            if (_calibration.IsQuickCalibrating)
+            {
+                _calibration.SampleQuickCalibration(_rawFace, _rawBody, currentTimeSeconds);
+            }
+            else if (_calibration.IsFaceRangeCalibrating)
+            {
+                _calibration.SampleFaceRange(_rawFace, currentTimeSeconds);
+            }
+
+            _calibration.ApplyCalibration(_rawFace, _rawBody);
+            ApplyLipSyncBlend(_rawFace);
+            ApplyMotionStyle(_rawFace, _rawBody);
+
+            if (outFace != null && hasFace)
+            {
+                FilterFaceFrame(_rawFace, outFace, currentTimeSeconds);
+            }
+
+            if (outBody != null && hasBody)
+            {
+                FilterBodyFrame(_rawBody, outBody, currentTimeSeconds);
+            }
+
+            _awayMode.Apply(currentTimeSeconds, hasFace || hasBody, _lastAnyTrackingTime, outFace, outBody);
+        }
+
+        private bool ResolveFaceSource(double currentTimeSeconds)
+        {
+            _rawFace.Clear();
+            IsUsingIPhoneFailover = false;
+
+            if (ActiveMode == TrackingSourceMode.WebcamOnly)
+            {
+                return _webcamFace != null && _webcamFace.TryReadLatestFaceFrame(_rawFace);
+            }
+
+            bool gotIphone = _iphoneFace != null && _iphoneFace.TryReadLatestFaceFrame(_iphoneFaceScratch) && _iphoneFaceScratch.IsValid;
+            if (gotIphone)
+            {
+                if (Math.Abs(_iphoneFaceScratch.TimestampSeconds - _lastIphoneStampSeen) > 1e-6)
+                {
+                    _lastIphoneStampSeen = _iphoneFaceScratch.TimestampSeconds;
+                    _lastIphonePacketTime = currentTimeSeconds;
+                }
+            }
+
+            bool iphoneFresh = gotIphone && (currentTimeSeconds - _lastIphonePacketTime) <= IPhoneStaleThresholdSeconds;
+
+            if (ActiveMode == TrackingSourceMode.IPhoneOnly)
+            {
+                if (gotIphone)
+                {
+                    CopyFace(_iphoneFaceScratch, _rawFace);
+                    return true;
+                }
+                return false;
+            }
+
+            // Hybrid mode: prefer fresh iPhone face; gracefully fall back to webcam face if stale.
+            if (iphoneFresh)
+            {
+                CopyFace(_iphoneFaceScratch, _rawFace);
+                return true;
+            }
+
+            if (_webcamFace != null && _webcamFace.TryReadLatestFaceFrame(_webcamFaceScratch) && _webcamFaceScratch.IsValid)
+            {
+                IsUsingIPhoneFailover = true;
+                CopyFace(_webcamFaceScratch, _rawFace);
+                return true;
+            }
+
+            if (gotIphone)
+            {
+                CopyFace(_iphoneFaceScratch, _rawFace);
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool ResolveBodySource()
+        {
+            _rawBody.IsValid = false;
+
+            if (ActiveMode == TrackingSourceMode.IPhoneOnly)
+            {
+                // Derive subtle upper-body sway from head rotation when no webcam body tracker is active.
+                if (_rawFace.IsValid)
+                {
+                    _rawBody.SpineRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.15f);
+                    _rawBody.ChestRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.25f);
+                    _rawBody.NeckRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.4f);
+                    _rawBody.HeadRotation = _rawFace.HeadRotation;
+                    _rawBody.LeftUpperArmRotation = Quaternion.Euler(0f, 0f, 65f);
+                    _rawBody.RightUpperArmRotation = Quaternion.Euler(0f, 0f, -65f);
+                    _rawBody.LeftLowerArmRotation = Quaternion.identity;
+                    _rawBody.RightLowerArmRotation = Quaternion.identity;
+                    _rawBody.IsValid = true;
+                    return true;
+                }
+                return false;
+            }
+
+            bool gotBody = _webcamBody != null && _webcamBody.TryReadLatestBodyFrame(_rawBody) && _rawBody.IsValid;
+            if (gotBody && ActiveMode == TrackingSourceMode.Hybrid && _rawFace.IsValid)
+            {
+                // Anchor crisp iPhone head rotation onto webcam torso in Hybrid mode.
+                _rawBody.HeadRotation = _rawFace.HeadRotation;
+                _rawBody.NeckRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.35f);
+            }
+            return gotBody;
+        }
+
+        private void ApplyLipSyncBlend(UnifiedFaceFrame face)
+        {
+            if (LipSyncMode == LipSyncBlendMode.Disabled || _lipSync == null || !face.IsValid)
+            {
+                return;
+            }
+
+            if (!_lipSync.TryReadVowelWeights(out float a, out float i, out float u, out float e, out float o, out float jawOpen))
+            {
+                return;
+            }
+
+            if (LipSyncMode == LipSyncBlendMode.MaxBlend)
+            {
+                face.SetWeight(ArkitBlendshape.JawOpen, Mathf.Max(face.GetWeight(ArkitBlendshape.JawOpen), jawOpen));
+                face.SetWeight(ArkitBlendshape.MouthFunnel, Mathf.Max(face.GetWeight(ArkitBlendshape.MouthFunnel), o * 0.85f));
+                face.SetWeight(ArkitBlendshape.MouthPucker, Mathf.Max(face.GetWeight(ArkitBlendshape.MouthPucker), u * 0.85f));
+                face.SetWeight(ArkitBlendshape.MouthSmileLeft, Mathf.Max(face.GetWeight(ArkitBlendshape.MouthSmileLeft), i * 0.45f));
+                face.SetWeight(ArkitBlendshape.MouthSmileRight, Mathf.Max(face.GetWeight(ArkitBlendshape.MouthSmileRight), i * 0.45f));
+            }
+            else if (LipSyncMode == LipSyncBlendMode.MicPriority)
+            {
+                face.SetWeight(ArkitBlendshape.JawOpen, jawOpen);
+                face.SetWeight(ArkitBlendshape.MouthFunnel, o * 0.85f);
+                face.SetWeight(ArkitBlendshape.MouthPucker, u * 0.85f);
+            }
+        }
+
+        private void ApplyMotionStyle(UnifiedFaceFrame face, UnifiedUpperBodyFrame body)
+        {
+            float torsoScale = 1.0f;
+            float zScale = 1.0f;
+
+            switch (MotionStyle)
+            {
+                case MotionStylePreset.Dynamic:
+                    torsoScale = 1.25f;
+                    zScale = 1.15f;
+                    break;
+                case MotionStylePreset.Flat:
+                    torsoScale = 0.85f;
+                    zScale = 0.25f;
+                    break;
+                case MotionStylePreset.Custom:
+                    torsoScale = CustomTorsoMultiplier;
+                    zScale = CustomZDepthMultiplier;
+                    break;
+            }
+
+            if (face != null && face.IsValid)
+            {
+                face.HeadPosition = new Vector3(face.HeadPosition.x, face.HeadPosition.y, face.HeadPosition.z * zScale);
+            }
+
+            if (body != null && body.IsValid)
+            {
+                body.SpineRotation = ScaleQuaternion(body.SpineRotation, torsoScale);
+                body.ChestRotation = ScaleQuaternion(body.ChestRotation, torsoScale);
+                body.RootPositionOffset = new Vector3(
+                    body.RootPositionOffset.x * torsoScale,
+                    body.RootPositionOffset.y * torsoScale,
+                    body.RootPositionOffset.z * zScale);
+            }
+        }
+
+        private void FilterFaceFrame(UnifiedFaceFrame src, UnifiedFaceFrame dst, double ts)
+        {
+            for (int i = 0; i < (int)ArkitBlendshape.Count; i++)
+            {
+                dst.Blendshapes[i] = Mathf.Clamp01(_faceFilters[i].Filter(src.Blendshapes[i], ts));
+            }
+
+            dst.HeadRotation = _headRotFilter.Filter(src.HeadRotation, ts);
+            dst.HeadPosition = _headPosFilter.Filter(src.HeadPosition, ts);
+            dst.LeftEyeRotation = _leftEyeFilter.Filter(src.LeftEyeRotation, ts);
+            dst.RightEyeRotation = _rightEyeFilter.Filter(src.RightEyeRotation, ts);
+            dst.TimestampSeconds = ts;
+            dst.Confidence = src.Confidence;
+            dst.IsValid = true;
+        }
+
+        private void FilterBodyFrame(UnifiedUpperBodyFrame src, UnifiedUpperBodyFrame dst, double ts)
+        {
+            dst.SpineRotation = _spineFilter.Filter(src.SpineRotation, ts);
+            dst.ChestRotation = _chestFilter.Filter(src.ChestRotation, ts);
+            dst.NeckRotation = _neckFilter.Filter(src.NeckRotation, ts);
+            dst.HeadRotation = _bodyHeadFilter.Filter(src.HeadRotation, ts);
+            dst.RootPositionOffset = _rootPosFilter.Filter(src.RootPositionOffset, ts);
+
+            dst.LeftShoulderRotation = _lShoulderFilter.Filter(src.LeftShoulderRotation, ts);
+            dst.LeftUpperArmRotation = _lUpperArmFilter.Filter(src.LeftUpperArmRotation, ts);
+            dst.LeftLowerArmRotation = _lLowerArmFilter.Filter(src.LeftLowerArmRotation, ts);
+
+            dst.RightShoulderRotation = _rShoulderFilter.Filter(src.RightShoulderRotation, ts);
+            dst.RightUpperArmRotation = _rUpperArmFilter.Filter(src.RightUpperArmRotation, ts);
+            dst.RightLowerArmRotation = _rLowerArmFilter.Filter(src.RightLowerArmRotation, ts);
+
+            CopyHandFiltered(src.LeftHand, dst.LeftHand, _lWristFilter, ts);
+            CopyHandFiltered(src.RightHand, dst.RightHand, _rWristFilter, ts);
+
+            dst.TimestampSeconds = ts;
+            dst.Confidence = src.Confidence;
+            dst.IsValid = true;
+        }
+
+        private static void CopyHandFiltered(HandPoseFrame src, HandPoseFrame dst, OneEuroFilterQuaternion wristFilter, double ts)
+        {
+            dst.IsTracked = src.IsTracked;
+            dst.Confidence = src.Confidence;
+            if (!src.IsTracked)
+            {
+                dst.Reset();
+                return;
+            }
+
+            dst.WristRotation = wristFilter.Filter(src.WristRotation, ts);
+            dst.WristPosition = src.WristPosition;
+            Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);
+        }
+
+        private void ApplyResponsivenessToFilters(ResponsivenessPreset preset)
+        {
+            for (int i = 0; i < _faceFilters.Length; i++)
+            {
+                _faceFilters[i].ApplyPreset(preset);
+            }
+
+            _headRotFilter.ApplyPreset(preset);
+            _headPosFilter.ApplyPreset(preset);
+            _leftEyeFilter.ApplyPreset(preset);
+            _rightEyeFilter.ApplyPreset(preset);
+            _spineFilter.ApplyPreset(preset);
+            _chestFilter.ApplyPreset(preset);
+            _neckFilter.ApplyPreset(preset);
+            _bodyHeadFilter.ApplyPreset(preset);
+            _rootPosFilter.ApplyPreset(preset);
+            _lShoulderFilter.ApplyPreset(preset);
+            _lUpperArmFilter.ApplyPreset(preset);
+            _lLowerArmFilter.ApplyPreset(preset);
+            _lWristFilter.ApplyPreset(preset);
+            _rShoulderFilter.ApplyPreset(preset);
+            _rUpperArmFilter.ApplyPreset(preset);
+            _rLowerArmFilter.ApplyPreset(preset);
+            _rWristFilter.ApplyPreset(preset);
+        }
+
+        private static Quaternion ScaleQuaternion(Quaternion q, float scale)
+        {
+            if (Mathf.Approximately(scale, 1f)) return q;
+            q.ToAngleAxis(out float angle, out Vector3 axis);
+            if (float.IsNaN(angle) || axis.sqrMagnitude < 1e-6f) return Quaternion.identity;
+            if (angle > 180f) angle -= 360f;
+            return Quaternion.AngleAxis(angle * scale, axis.normalized);
+        }
+
+        private static void CopyFace(UnifiedFaceFrame src, UnifiedFaceFrame dst)
+        {
+            Array.Copy(src.Blendshapes, dst.Blendshapes, src.Blendshapes.Length);
+            dst.HeadRotation = src.HeadRotation;
+            dst.HeadPosition = src.HeadPosition;
+            dst.LeftEyeRotation = src.LeftEyeRotation;
+            dst.RightEyeRotation = src.RightEyeRotation;
+            dst.TimestampSeconds = src.TimestampSeconds;
+            dst.Confidence = src.Confidence;
+            dst.IsValid = src.IsValid;
+        }
+    }
+}

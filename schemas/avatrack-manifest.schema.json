@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avatrack.dev/schemas/avatrack-manifest.schema.json",
+  "title": "AvaTrack Bundle Manifest",
+  "description": "Metadata manifest stored inside an exported .avatrack VRChat avatar archive.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "avatarId",
+    "displayName",
+    "exportedAtUtc",
+    "exporterVersion",
+    "sourceUnityVersion",
+    "renderPipeline",
+    "bundleEntry",
+    "prefabAssetPath",
+    "capabilities",
+    "faceMapping",
+    "springBones",
+    "expressions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.0(\\.\\d+)?$"
+    },
+    "avatarId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "author": {
+      "type": "string"
+    },
+    "exportedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "exporterVersion": {
+      "type": "string"
+    },
+    "sourceUnityVersion": {
+      "type": "string"
+    },
+    "renderPipeline": {
+      "type": "string",
+      "enum": ["BuiltIn"]
+    },
+    "bundleEntry": {
+      "type": "string",
+      "const": "avatar.bundle"
+    },
+    "previewEntry": {
+      "type": "string",
+      "const": "preview.png"
+    },
+    "prefabAssetPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "perfectSync",
+        "vrcft",
+        "vrmDefault",
+        "eyeBones",
+        "fxAnimator",
+        "hasHandColliders"
+      ],
+      "properties": {
+        "perfectSync": { "type": "boolean" },
+        "vrcft": { "type": "boolean" },
+        "vrmDefault": { "type": "boolean" },
+        "eyeBones": { "type": "boolean" },
+        "fxAnimator": { "type": "boolean" },
+        "hasHandColliders": { "type": "boolean" },
+        "shadersDetected": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "faceMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primaryMeshPath", "detectedTier", "blendshapeCount"],
+      "properties": {
+        "primaryMeshPath": { "type": "string" },
+        "detectedTier": {
+          "type": "string",
+          "enum": ["PerfectSync", "Vrcft", "VrmDefault"]
+        },
+        "blendshapeCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "visemeBlendshapes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "springBones": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["convertedChainCount", "colliderCount", "chains", "colliders"],
+      "properties": {
+        "convertedChainCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "colliderCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "approximationWarnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "chains": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "rootBonePath",
+              "stiffnessForce",
+              "dragForce",
+              "gravityPower",
+              "hitRadius"
+            ],
+            "properties": {
+              "name": { "type": "string" },
+              "rootBonePath": { "type": "string" },
+              "stiffnessForce": { "type": "number", "minimum": 0 },
+              "dragForce": { "type": "number", "minimum": 0, "maximum": 1 },
+              "gravityPower": { "type": "number" },
+              "hitRadius": { "type": "number", "minimum": 0 },
+              "ignoreBonePaths": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "colliders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["bonePath", "shape", "radius", "offset"],
+            "properties": {
+              "bonePath": { "type": "string" },
+              "shape": {
+                "type": "string",
+                "enum": ["Sphere", "Capsule", "Plane"]
+              },
+              "radius": { "type": "number", "minimum": 0 },
+              "offset": {
+                "type": "array",
+                "items": { "type": "number" },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "tail": {
+                "type": "array",
+                "items": { "type": "number" },
+                "minItems": 3,
+                "maxItems": 3
+              }
+            }
+          }
+        }
+      }
+    },
+    "expressions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parameters", "menuItems"],
+      "properties": {
+        "fxControllerPath": { "type": "string" },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "valueType", "defaultValue", "saved"],
+            "properties": {
+              "name": { "type": "string" },
+              "valueType": {
+                "type": "string",
+                "enum": ["Bool", "Int", "Float"]
+              },
+              "defaultValue": { "type": "number" },
+              "saved": { "type": "boolean" }
+            }
+          }
+        },
+        "menuItems": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/menuItem" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "menuItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "controlType"],
+      "properties": {
+        "name": { "type": "string" },
+        "controlType": {
+          "type": "string",
+          "enum": ["Button", "Toggle", "SubMenu", "TwoAxisPuppet", "FourAxisPuppet", "RadialPuppet"]
+        },
+        "parameterName": { "type": "string" },
+        "value": { "type": "number" },
+        "subMenu": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/menuItem" }
+        }
+      }
+    }
+  }
+}

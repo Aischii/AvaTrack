@@ -1,0 +1,17 @@
+{
+  "name": "AvaTrack.Outputs",
+  "rootNamespace": "AvaTrack.Outputs",
+  "references": [
+    "AvaTrack.Core",
+    "Klak.Spout.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

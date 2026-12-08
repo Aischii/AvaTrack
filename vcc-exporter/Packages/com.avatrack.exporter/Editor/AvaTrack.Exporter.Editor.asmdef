@@ -1,0 +1,16 @@
+{
+  "name": "AvaTrack.Exporter.Editor",
+  "rootNamespace": "AvaTrack.Exporter.Editor",
+  "references": [],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

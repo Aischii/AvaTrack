@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://avatrack.dev/schemas/avatar-profile.schema.json",
+  "title": "AvaTrack Per-Avatar User Profile",
+  "description": "Saved user calibration, facial range sliders, tracking preferences, camera framing, and hotkeys per avatar.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "avatarKey",
+    "displayName",
+    "trackingSourceMode",
+    "motionStyle",
+    "responsiveness",
+    "faceMapping",
+    "calibration",
+    "camera",
+    "hotkeys"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.0(\\.\\d+)?$"
+    },
+    "avatarKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "trackingSourceMode": {
+      "type": "string",
+      "enum": ["WebcamOnly", "IPhoneOnly", "Hybrid"]
+    },
+    "motionStyle": {
+      "type": "string",
+      "enum": ["Normal", "Dynamic", "Flat", "Custom"]
+    },
+    "responsiveness": {
+      "type": "string",
+      "enum": ["Realtime", "Snappy", "Smooth", "Slow"]
+    },
+    "mirrorTracking": {
+      "type": "boolean",
+      "default": true
+    },
+    "allowForwardBackMovement": {
+      "type": "boolean",
+      "default": true
+    },
+    "distanceToCameraCm": {
+      "type": "number",
+      "minimum": 30,
+      "maximum": 200,
+      "default": 80
+    },
+    "handsCollideWithSpringBones": {
+      "type": "boolean",
+      "default": true
+    },
+    "faceMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modeOverride", "ranges"],
+      "properties": {
+        "modeOverride": {
+          "type": "string",
+          "enum": ["Auto", "PerfectSync", "Vrcft", "VrmDefault"]
+        },
+        "ranges": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "eyelids",
+            "gaze",
+            "brows",
+            "cheeks",
+            "mouthOpen",
+            "mouthLateral"
+          ],
+          "properties": {
+            "eyelids": { "$ref": "#/$defs/rangePair" },
+            "gaze": { "$ref": "#/$defs/rangePair" },
+            "brows": { "$ref": "#/$defs/rangePair" },
+            "cheeks": { "$ref": "#/$defs/rangePair" },
+            "mouthOpen": { "$ref": "#/$defs/rangePair" },
+            "mouthLateral": { "$ref": "#/$defs/rangePair" }
+          }
+        }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hasBodyCalibration",
+        "hasFaceCalibration",
+        "neutralHeadEuler",
+        "neutralSpineEuler"
+      ],
+      "properties": {
+        "hasBodyCalibration": { "type": "boolean" },
+        "hasFaceCalibration": { "type": "boolean" },
+        "neutralHeadEuler": { "$ref": "#/$defs/vec3" },
+        "neutralSpineEuler": { "$ref": "#/$defs/vec3" },
+        "observedFaceMin": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "observedFaceMax": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fieldOfView", "position", "eulerAngles"],
+      "properties": {
+        "fieldOfView": { "type": "number", "minimum": 8, "maximum": 75 },
+        "position": { "$ref": "#/$defs/vec3" },
+        "eulerAngles": { "$ref": "#/$defs/vec3" }
+      }
+    },
+    "hotkeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["keyBinding", "actionType", "targetName"],
+        "properties": {
+          "keyBinding": { "type": "string" },
+          "actionType": {
+            "type": "string",
+            "enum": ["Expression", "FxToggle", "HandGesture", "PosePreset"]
+          },
+          "targetName": { "type": "string" },
+          "value": { "type": "number" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "rangePair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "number", "minimum": 0, "maximum": 2 },
+        "max": { "type": "number", "minimum": 0, "maximum": 2 }
+      }
+    },
+    "vec3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "z"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    }
+  }
+}

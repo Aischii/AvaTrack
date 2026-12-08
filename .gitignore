@@ -1,0 +1,76 @@
+# Unity generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+[Aa]sset[Ss]tore[Tt]ools/
+
+# Nested Unity project paths
+**/[Ll]ibrary/
+**/[Tt]emp/
+**/[Oo]bj/
+**/[Bb]uild/
+**/[Bb]uilds/
+**/[Ll]ogs/
+**/[Uu]ser[Ss]ettings/
+**/[Mm]emoryCaptures/
+
+# Visual Studio / Rider / VSCode
+.vs/
+.idea/
+.vscode/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity3D generated meta / crash files
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+crashlytics-build.properties
+
+# Builds & Archives
+*.apk
+*.aab
+*.unitypackage
+*.app
+*.avatrack
+*.vrm
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Milestone 0 local packages & binary smoke test artifacts
+unity-app/Packages/Local/*.tgz
+unity-app/Assets/StreamingAssets/M0/
+vcc-exporter/Packages/jp.lilxyzw.liltoon/
+vcc-exporter/Assets/M0SmokeTemp/
+
+# Milestone 1 MediaPipe .task models (download via scripts/download-mediapipe-models.ps1)
+unity-app/Assets/StreamingAssets/MediaPipeModels/*.task
+
+# Milestone 2 VRM verification fixtures (auto-staged from the uLipSync package by the suite)
+unity-app/Assets/StreamingAssets/M2/
+
+# Verification run output (logs + JSON reports + archive scratch space)
+unity-app/artifacts/
+unity-app/Logs/
