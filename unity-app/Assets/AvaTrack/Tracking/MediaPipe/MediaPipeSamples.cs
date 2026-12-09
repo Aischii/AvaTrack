@@ -22,6 +22,8 @@ namespace AvaTrack.Tracking.MediaPipe
         public double t;
         public Vector3[] world = new Vector3[33];
         public float[] visibility = new float[33];
+        /// <summary>Normalised image points (x right, y down), or null in older recordings.</summary>
+        public Vector3[] image;
     }
 
     public sealed class HandSample
@@ -30,6 +32,7 @@ namespace AvaTrack.Tracking.MediaPipe
         public float score;
         public Vector3[] world = new Vector3[21]; // hand world landmarks (metres, hand-centred)
         public Vector3 wristImage;                // normalised image position of the wrist
+        public Vector3 middleImage;               // normalised image position of the middle knuckle (landmark 9)
     }
 
     public sealed class HandsSample
@@ -78,6 +81,13 @@ namespace AvaTrack.Tracking.MediaPipe
                 sample.world[i] = new Vector3(lm[i].x, lm[i].y, lm[i].z);
                 sample.visibility[i] = lm[i].visibility ?? 1f;
             }
+            if (result.poseLandmarks != null && result.poseLandmarks.Count > 0 && result.poseLandmarks[0].landmarks != null
+                && result.poseLandmarks[0].landmarks.Count >= 25)
+            {
+                List<NormalizedLandmark> img = result.poseLandmarks[0].landmarks;
+                sample.image = new Vector3[33];
+                for (int i = 0; i < Mathf.Min(img.Count, 33); i++) sample.image[i] = new Vector3(img[i].x, img[i].y, img[i].z);
+            }
             return sample;
         }
 
@@ -103,6 +113,7 @@ namespace AvaTrack.Tracking.MediaPipe
                 if (image == null || image.Count < 21) continue;
 
                 hand.wristImage = new Vector3(image[0].x, image[0].y, image[0].z);
+                hand.middleImage = new Vector3(image[9].x, image[9].y, image[9].z);
                 for (int i = 0; i < 21; i++)
                 {
                     // Prefer metric 3D world points; fall back to image points (x/y normalised, z relative).

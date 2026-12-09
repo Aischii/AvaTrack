@@ -24,6 +24,15 @@ namespace AvaTrack.Tracking.MediaPipe
         public bool AllowForwardBack { get; set; } = true;
         public float DistanceToCameraCm { get; set; } = 80f;
 
+        /// <summary>Camera image width / height, for turning normalised image points into distances.</summary>
+        public float ImageAspect { get; set; } = 4f / 3f;
+
+        // Latest shoulders from the pose stream (written by SolvePose, read by SolveHands on another thread).
+        private readonly object _shoulderLock = new object();
+        private bool _haveShoulders;
+        private Vector2 _shoulderImgL, _shoulderImgR;   // person's left/right, aspect-corrected image units
+        private float _shoulderWorldWidth;               // metres
+
         public void Reset()
         {
             _pose.Reset();
@@ -49,6 +58,17 @@ namespace AvaTrack.Tracking.MediaPipe
         {
             if (sample == null) return false;
             for (int i = 0; i < 33; i++) _posePts[i] = MediaPipeRigSolver.PoseToUnity(sample.world[i], Mirror);
+            if (sample.image != null)
+            {
+                float vis = Mathf.Min(sample.visibility[11], sample.visibility[12]);
+                lock (_shoulderLock)
+                {
+                    _haveShoulders = vis > 0.5f;
+                    _shoulderImgL = Img(sample.image[11]);
+                    _shoulderImgR = Img(sample.image[12]);
+                    _shoulderWorldWidth = Vector3.Distance(sample.world[11], sample.world[12]);
+                }
+            }
             if (FilterLandmarks) _pose.Filter(_posePts, 33, sample.t);
             return MediaPipeRigSolver.ApplyPoseWorldVectors(_posePts, target, sample.t, DistanceToCameraCm, Mirror,
                 AllowForwardBack, sample.visibility);
@@ -75,6 +95,7 @@ namespace AvaTrack.Tracking.MediaPipe
                 frame.Reset();
                 if (!MediaPipeRigSolver.ApplyHandVectors(_handPts, isLeft, frame)) continue;
                 frame.WristPosition = MediaPipeRigSolver.HandToUnity(hand.wristImage, Mirror);
+                SolveArmFromHand(hand, isLeft, frame);
                 frame.Confidence = Mathf.Clamp01(hand.score);
                 frame.TimestampSeconds = sample.t;
                 if (isLeft) gotLeft = true; else gotRight = true;
@@ -94,6 +115,67 @@ namespace AvaTrack.Tracking.MediaPipe
             }
             _hadLeft = gotLeft;
             _hadRight = gotRight;
+        }
+
+        private Vector2 Img(Vector3 p) => new Vector2(p.x * ImageAspect, p.y);
+
+        /// <summary>
+        /// Places the wrist relative to the shoulder from the camera picture (pinhole: metres per image unit at the
+        /// shoulder from shoulder width, at the hand from hand size, which also gives the hand's depth), then
+        /// bends the elbow with two-bone IK. Lets the arm follow a hand raised by the face when the body model can't
+        /// see the elbow.
+        /// </summary>
+        private void SolveArmFromHand(HandSample hand, bool avatarLeft, HandPoseFrame frame)
+        {
+            Vector2 shL, shR;
+            float shoulderWidth;
+            lock (_shoulderLock)
+            {
+                if (!_haveShoulders) return;
+                shL = _shoulderImgL; shR = _shoulderImgR; shoulderWidth = _shoulderWorldWidth;
+            }
+            float shImg = Vector2.Distance(shL, shR);
+            Vector2 wristImg = Img(hand.wristImage), midImg = Img(hand.middleImage);
+            float handImg = Vector2.Distance(wristImg, midImg);
+            float handWorld = Vector3.Distance(hand.world[0], hand.world[9]);
+            if (shImg < 1e-3f || handImg < 1e-3f || shoulderWidth < 0.05f || handWorld < 0.02f) return;
+
+            // Which shoulder: the avatar's left is the person's right when mirroring.
+            bool personLeft = avatarLeft != Mirror;
+            Vector2 shoulder = personLeft ? shL : shR;
+            Vector2 centre = new Vector2(ImageAspect * 0.5f, 0.5f);
+            float sShoulder = shoulderWidth / shImg;   // metres per image unit at the shoulders' depth
+            float sHand = handWorld / handImg;         // ... at the hand's depth
+            float camDist = Mathf.Max(0.3f, DistanceToCameraCm / 100f);
+            float toward = Mathf.Clamp(camDist * (1f - sHand / sShoulder), -0.15f, 0.7f); // hand nearer the camera
+
+            // Camera space: x image right, y up, z towards the viewer.
+            Vector3 shoulderCam = new Vector3((shoulder.x - centre.x) * sShoulder, -(shoulder.y - centre.y) * sShoulder, 0f);
+            Vector3 wristCam = new Vector3((wristImg.x - centre.x) * sHand, -(wristImg.y - centre.y) * sHand, toward);
+            Vector3 d = MediaPipeRigSolver.CameraToAvatar(wristCam - shoulderCam, Mirror);
+
+            float upper = shoulderWidth * 0.85f, lower = shoulderWidth * 0.78f;
+            float reach = (upper + lower) * 0.98f;
+            float dist = d.magnitude;
+            if (dist < 1e-4f) return;
+            if (dist > reach) { d *= reach / dist; dist = reach; }
+            Vector3 dn = d / dist;
+
+            // Elbow hangs down, a little out from the body and back.
+            float side = avatarLeft ? -1f : 1f;
+            Vector3 pole = new Vector3(side * 0.35f, -1f, -0.25f);
+            Vector3 perp = Vector3.ProjectOnPlane(pole, dn);
+            if (perp.sqrMagnitude < 1e-6f) perp = Vector3.ProjectOnPlane(Vector3.down, dn);
+            perp.Normalize();
+            float cosA = Mathf.Clamp((upper * upper + dist * dist - lower * lower) / (2f * upper * dist), -1f, 1f);
+            float sinA = Mathf.Sqrt(1f - cosA * cosA);
+            Vector3 elbow = upper * (cosA * dn + sinA * perp);
+
+            Vector3 upperDir = elbow.normalized;
+            Vector3 lowerDir = (d - elbow).normalized;
+            frame.ArmUpper = Quaternion.FromToRotation(avatarLeft ? Vector3.left : Vector3.right, upperDir);
+            frame.ArmLower = Quaternion.FromToRotation(upperDir, lowerDir);
+            frame.HasArm = true;
         }
     }
 }

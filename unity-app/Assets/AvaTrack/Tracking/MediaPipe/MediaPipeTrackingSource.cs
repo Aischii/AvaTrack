@@ -513,6 +513,7 @@ namespace AvaTrack.Tracking.MediaPipe
             if (sample == null) return;
             Recorder?.Add(sample);
             _assembler.Mirror = _mirrorTracking;
+            _assembler.ImageAspect = _ringHeight > 0 ? _ringWidth / (float)_ringHeight : 4f / 3f;
             _assembler.DistanceToCameraCm = _distanceToCameraCm;
             _assembler.AllowForwardBack = _allowForwardBackMovement;
             if (_assembler.SolvePose(sample, _bodyWork))
@@ -580,6 +581,9 @@ namespace AvaTrack.Tracking.MediaPipe
             dst.TimestampSeconds = src.TimestampSeconds;
             dst.WristRotation = src.WristRotation;
             dst.WristPosition = src.WristPosition;
+            dst.HasArm = src.HasArm;
+            dst.ArmUpper = src.ArmUpper;
+            dst.ArmLower = src.ArmLower;
             Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);
         }
 

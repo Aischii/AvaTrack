@@ -68,6 +68,7 @@ namespace AvaTrack.Editor
             AssemblerChecks();
             OrientationChecks();
             FaceShapingChecks();
+            HandArmChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -175,6 +176,53 @@ namespace AvaTrack.Editor
             cal.ApplyCalibration(live, null);
             Check(atRest < 0.01f && live.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] > 0.99f,
                 $"quick calibration zeroes a resting squint ({atRest:F2}) and keeps a full blink");
+        }
+
+        /// <summary>Elbows out of frame, right hand raised beside the face: the arm comes from the hand.</summary>
+        private static void HandArmChecks()
+        {
+            var asm = new MediaPipeFrameAssembler { Mirror = true, FilterLandmarks = false, ImageAspect = 4f / 3f, DistanceToCameraCm = 80f };
+            PoseSample pose = UprightPose();
+            pose.world[11] = new Vector3(0.165f, -0.35f, 0f);
+            pose.world[12] = new Vector3(-0.165f, -0.35f, 0f);
+            pose.image = new Vector3[33];
+            pose.image[11] = new Vector3(0.62f, 0.75f, 0f);
+            pose.image[12] = new Vector3(0.38f, 0.75f, 0f);
+            for (int i = 13; i <= 16; i++) pose.visibility[i] = 0.05f; // elbows and wrists out of view
+            var body = new UnifiedUpperBodyFrame();
+            asm.SolvePose(pose, body);
+
+            var hands = new HandsSample { t = 1.0 };
+            var hand = new HandSample { label = "Left", score = 0.95f, wristImage = new Vector3(0.30f, 0.45f, 0f), middleImage = new Vector3(0.30f, 0.33f, 0f) };
+            for (int f = 0; f < 5; f++)
+            {
+                int b = 1 + f * 4;
+                float x = (f - 2) * 0.02f;
+                for (int j = 0; j < 4; j++) hand.world[b + j] = new Vector3(x, -0.03f - j * 0.025f, 0f);
+            }
+            hand.world[9] = new Vector3(0f, -0.09f, 0f);
+            hands.hands.Add(hand);
+            asm.SolveHands(hands, body);
+
+            HandPoseFrame h = body.LeftHand;
+            Vector3 upperDir = h.ArmUpper * Vector3.left;
+            Vector3 lowerDir = h.ArmLower * upperDir;
+            Check(h.HasArm && lowerDir.y > 0.5f && upperDir.y < lowerDir.y - 0.4f && lowerDir.z > -0.2f,
+                $"hand raised by the face with elbows out of view: elbow well below the hand (upper {upperDir.y:F2}), forearm points up ({lowerDir.y:F2})");
+
+            // The router uses that arm while the body model can't see the elbow.
+            body.LeftArmVisibility = 0.05f;
+            var src = new ReplaySource();
+            var router = new TrackingFusionRouter(src, null, src, null) { ActiveMode = TrackingSourceMode.WebcamOnly };
+            var outFace = new UnifiedFaceFrame();
+            var outBody = new UnifiedUpperBodyFrame();
+            for (int i = 0; i < 40; i++)
+            {
+                src.SetBody(body, 1.0 + i * Dt);
+                router.Tick(1.0 + i * Dt, outFace, outBody);
+            }
+            float off = Vector3.Angle(outBody.LeftUpperArmRotation * Vector3.left, upperDir);
+            Check(off < 5f, $"router drives the arm from the hand when the elbow is hidden ({off:F1} deg off)");
         }
 
         private static float[] MatrixValues(Matrix4x4 m)
@@ -591,6 +639,9 @@ namespace AvaTrack.Editor
 
             private static void CopyHand(HandPoseFrame s, HandPoseFrame d)
             {
+                d.HasArm = s.HasArm;
+                d.ArmUpper = s.ArmUpper;
+                d.ArmLower = s.ArmLower;
                 d.IsTracked = s.IsTracked; d.Confidence = s.Confidence; d.Weight = s.Weight; d.TimestampSeconds = s.TimestampSeconds;
                 d.WristRotation = s.WristRotation; d.WristPosition = s.WristPosition;
                 Array.Copy(s.FingerRotations, d.FingerRotations, s.FingerRotations.Length);

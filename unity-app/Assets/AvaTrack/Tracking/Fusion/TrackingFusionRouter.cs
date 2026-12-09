@@ -150,6 +150,15 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             _calibration.ApplyCalibration(_rawFace, _rawBody);
+
+            // The face model's head turn is far better than the body model's nose/ear estimate: when both run,
+            // the face drives neck and head (neck takes about a third).
+            if (hasFace && hasBody && ActiveMode != TrackingSourceMode.IPhoneOnly)
+            {
+                Quaternion neck = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.35f);
+                _rawBody.NeckRotation = neck;
+                _rawBody.HeadRotation = Quaternion.Inverse(neck) * _rawFace.HeadRotation;
+            }
             bool webcamFace = ActiveMode == TrackingSourceMode.WebcamOnly || IsUsingIPhoneFailover;
             if (hasFace && webcamFace) FaceShaping.Apply(_rawFace.Blendshapes, FaceStrength);
             ApplyLipSyncBlend(_rawFace);
@@ -247,12 +256,6 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             bool gotBody = _webcamBody != null && _webcamBody.TryReadLatestBodyFrame(_rawBody) && _rawBody.IsValid;
-            if (gotBody && ActiveMode == TrackingSourceMode.Hybrid && _rawFace.IsValid)
-            {
-                // Anchor crisp iPhone head rotation onto webcam torso in Hybrid mode.
-                _rawBody.HeadRotation = _rawFace.HeadRotation;
-                _rawBody.NeckRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.35f);
-            }
             return gotBody;
         }
 
@@ -368,6 +371,10 @@ namespace AvaTrack.Tracking.Fusion
             dst.HeadRotation = _bodyHeadFilter.Filter(src.HeadRotation, ts);
             dst.RootPositionOffset = _rootPosFilter.Filter(src.RootPositionOffset, ts);
 
+            // Where the body model can't see an arm but the hand is tracked, use the arm rebuilt from the hand.
+            UseHandArm(src, true);
+            UseHandArm(src, false);
+
             // Arms: only follow the pose model while the elbow and wrist are visible; otherwise hold, then ease to rest.
             if (_leftArmPresence.Update(ts, true, src.LeftArmVisibility, src.TimestampSeconds))
             {
@@ -399,6 +406,27 @@ namespace AvaTrack.Tracking.Fusion
             dst.TimestampSeconds = ts;
             dst.Confidence = src.Confidence;
             dst.IsValid = true;
+        }
+
+        private static void UseHandArm(UnifiedUpperBodyFrame src, bool left)
+        {
+            HandPoseFrame hand = left ? src.LeftHand : src.RightHand;
+            float vis = left ? src.LeftArmVisibility : src.RightArmVisibility;
+            if (vis >= 0.5f || !hand.IsTracked || !hand.HasArm) return;
+            if (left)
+            {
+                src.LeftUpperArmRotation = hand.ArmUpper;
+                src.LeftLowerArmRotation = hand.ArmLower;
+                src.LeftShoulderRotation = Quaternion.identity;
+                src.LeftArmVisibility = Mathf.Max(0.6f, hand.Confidence);
+            }
+            else
+            {
+                src.RightUpperArmRotation = hand.ArmUpper;
+                src.RightLowerArmRotation = hand.ArmLower;
+                src.RightShoulderRotation = Quaternion.identity;
+                src.RightArmVisibility = Mathf.Max(0.6f, hand.Confidence);
+            }
         }
 
         /// <summary>

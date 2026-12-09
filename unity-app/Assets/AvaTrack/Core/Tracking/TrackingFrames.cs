@@ -83,6 +83,14 @@ namespace AvaTrack.Core.Tracking
         public Quaternion WristRotation { get; set; } = Quaternion.identity;
         public Vector3 WristPosition { get; set; } = Vector3.zero;
 
+        /// <summary>
+        /// Arm reconstructed from where the hand is (two-bone IK from the shoulder), for when the body model cannot
+        /// see the elbow. Same encoding as the body frame's upper/lower arm rotations.
+        /// </summary>
+        public bool HasArm { get; set; }
+        public Quaternion ArmUpper { get; set; } = Quaternion.identity;
+        public Quaternion ArmLower { get; set; } = Quaternion.identity;
+
         // Indexed by 5 fingers * 3 phalanges (Thumb, Index, Middle, Ring, Little)
         public Quaternion[] FingerRotations { get; } = new Quaternion[15];
 
@@ -99,6 +107,9 @@ namespace AvaTrack.Core.Tracking
             TimestampSeconds = 0;
             WristRotation = Quaternion.identity;
             WristPosition = Vector3.zero;
+            HasArm = false;
+            ArmUpper = Quaternion.identity;
+            ArmLower = Quaternion.identity;
             for (int i = 0; i < FingerRotations.Length; i++)
             {
                 FingerRotations[i] = Quaternion.identity;

@@ -94,7 +94,7 @@ namespace AvaTrack.Tracking.MediaPipe
         public void Add(PoseSample s)
         {
             if (s == null || !Accept(s.t)) return;
-            Enqueue("pose", s.t, new { p = Flat(s.world), v = s.visibility });
+            Enqueue("pose", s.t, new { p = Flat(s.world), v = s.visibility, i = s.image != null ? Flat(s.image) : null });
             Interlocked.Increment(ref _poseSamples);
         }
 
@@ -104,7 +104,8 @@ namespace AvaTrack.Tracking.MediaPipe
             var hands = new List<object>();
             foreach (HandSample h in s.hands)
             {
-                hands.Add(new { l = h.label, s = h.score, p = Flat(h.world), wi = new[] { h.wristImage.x, h.wristImage.y, h.wristImage.z } });
+                hands.Add(new { l = h.label, s = h.score, p = Flat(h.world), wi = new[] { h.wristImage.x, h.wristImage.y, h.wristImage.z },
+                    mi = new[] { h.middleImage.x, h.middleImage.y, h.middleImage.z } });
             }
             Enqueue("hands", s.t, new { h = hands });
             Interlocked.Increment(ref _handSamples);
@@ -196,6 +197,11 @@ namespace AvaTrack.Tracking.MediaPipe
                     case "pose":
                         var pose = new PoseSample { t = t, visibility = o["v"].ToObject<float[]>() };
                         Unflat(o["p"].ToObject<float[]>(), pose.world);
+                        if (o["i"] != null && o["i"].Type == JTokenType.Array)
+                        {
+                            pose.image = new Vector3[33];
+                            Unflat(o["i"].ToObject<float[]>(), pose.image);
+                        }
                         entries.Add(new Entry { T = t, Pose = pose });
                         break;
                     case "hands":
@@ -206,6 +212,11 @@ namespace AvaTrack.Tracking.MediaPipe
                             Unflat(h["p"].ToObject<float[]>(), hand.world);
                             float[] wi = h["wi"].ToObject<float[]>();
                             hand.wristImage = new Vector3(wi[0], wi[1], wi[2]);
+                            if (h["mi"] != null)
+                            {
+                                float[] mi = h["mi"].ToObject<float[]>();
+                                hand.middleImage = new Vector3(mi[0], mi[1], mi[2]);
+                            }
                             hands.hands.Add(hand);
                         }
                         entries.Add(new Entry { T = t, Hands = hands });
