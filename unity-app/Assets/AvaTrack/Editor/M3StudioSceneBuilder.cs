@@ -6,6 +6,8 @@ using AvaTrack.UI.Studio;
 using Klak.Spout;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using AvaTrack.Editor.StartMenu;
+using AvaTrack.UI.StartMenu;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
@@ -187,6 +189,12 @@ namespace AvaTrack.Editor
             document.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(LayoutPath);
             var controller = uiGo.AddComponent<StudioUIController>();
             controller.Session = session;
+            var stageGo = new GameObject("Start Menu Stage");
+            var stage = stageGo.AddComponent<StartMenuStage>();
+            stage.Configure(StartMenuAssets.LoadMannequin(), StartMenuAssets.EnsureController(), StartMenuAssets.EnsureMaterial());
+            var menu = uiGo.AddComponent<StartMenuController>();
+            menu.Configure(session, controller, stage);
+
             uiGo.AddComponent<StudioLaunchArgs>().Configure(session, controller);
 
             EditorSceneManager.SaveScene(scene, ScenePath);

@@ -80,6 +80,7 @@
             <ui:VisualElement class="button-row">
                 <ui:Button name="avatar-open-btn" text="Open avatar file" class="primary" />
                 <ui:Button name="reset-view-btn" text="Reset view" class="secondary" tooltip="Or double-click the viewport" />
+                <ui:Button name="back-to-menu-btn" text="Back to menu" class="secondary" />
             </ui:VisualElement>
             <ui:Label text="VIEW" class="section-label" />
             <ui:Label text="Drag to move · Scroll to zoom · Right-drag to turn · Double-click to reset" class="muted" />
@@ -187,6 +188,34 @@
                 <ui:Button name="live-hide" class="icon-btn" tooltip="Hide UI (F9)">
                     <ui:VisualElement class="icon icon-hide" picking-mode="Ignore" />
                 </ui:Button>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    
+        <!-- ================= Start menu (every launch; "Back to menu" from the Avatar card) ================= -->
+        <ui:VisualElement name="start-menu" class="start-menu" picking-mode="Ignore">
+            <ui:VisualElement class="menu-title-block" picking-mode="Ignore">
+                <ui:Label text="AvaTrack" class="menu-title" picking-mode="Ignore" />
+                <ui:Label text="Avatar tracking studio" class="menu-subtitle" picking-mode="Ignore" />
+            </ui:VisualElement>
+
+            <ui:VisualElement class="menu-bottom" picking-mode="Ignore">
+                <ui:VisualElement name="menu-library" class="menu-library">
+                    <ui:VisualElement class="menu-library-header">
+                        <ui:Label name="menu-library-title" text="" class="menu-library-title" />
+                        <ui:Label name="menu-library-count" text="" class="muted" />
+                    </ui:VisualElement>
+                    <ui:ScrollView name="menu-library-list" mode="Horizontal" class="menu-library-list" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="menu-buttons" picking-mode="Ignore">
+                    <ui:Button name="menu-folder-btn" text="Select folder" class="menu-btn secondary" tooltip="Pick a folder of .vrm / .avatrack avatars" />
+                    <ui:Button name="menu-avatar-btn" text="Select avatar" class="menu-btn primary" tooltip="Open one avatar file" />
+                    <ui:VisualElement class="menu-last-group" picking-mode="Ignore">
+                        <ui:Button name="menu-last-btn" text="Use last avatar" class="menu-btn secondary" />
+                        <ui:Label name="menu-last-hint" text="" class="menu-hint" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:Button name="menu-back-btn" text="Back to studio" class="menu-back" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

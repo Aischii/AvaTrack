@@ -14,6 +14,36 @@ Existing dual-app workflows (*Avatar MoCap* + *VRC Avatar Viewer*) overwhelm new
 
 Layout reference: VTube Studio's model-first screen. The avatar fills the whole window and every piece of chrome floats over it; there are no docked panels and no top bar.
 
+### 2.0 Start Menu (every launch)
+
+The front door, like a game title screen. It covers the studio until an avatar is chosen.
+
+```text
++------------------------------------------------------------------------------+
+|                                  AvaTrack                                    |
+|                            Avatar tracking studio                            |
+|                                                                              |
+|                         (grey mannequin on a round                           |
+|                          stage: idles, and every                             |
+|                          12-20 s walks one circle)                           |
+|                                                                              |
+|   +----------------------------------------------------------------------+   |
+|   | MyAvatars                                                  12 avatars |   |  <- only once a
+|   | [thumb] [thumb] [ HM ] [thumb] [thumb] ...                       >   |   |     folder is picked
+|   +----------------------------------------------------------------------+   |
+|        ( Select folder )   [ Select avatar ]   ( Use last avatar )           |
+|                                                 Hana.avatrack                |
+|                              Back to studio     <- only when opened from it  |
++------------------------------------------------------------------------------+
+```
+
+- **Select folder** picks an avatar library folder (Windows folder picker). It is remembered, and the button then reads **Change folder**. The folder's `.vrm` / `.avatrack` files (plus one subfolder level) appear as a horizontal card strip. Each card shows the file's embedded thumbnail (VRM meta thumbnail, or `preview.png` in an `.avatrack`), read without loading the model, or the initials when there is none. Clicking a card loads it.
+- **Select avatar** opens one file (the same dialog as `Ctrl+O`).
+- **Use last avatar** loads the most recent avatar and shows its file name underneath. On a true first launch it is disabled with "No avatar used yet". If the file was moved or deleted, it opens the next Recent avatar and a toast says which.
+- A successful load hands over to the studio. A failed load shows an error toast and stays on the menu.
+- The Avatar card has **Back to menu**. While the menu is open the avatar is hidden and viewport input and shortcuts pause; **Back to studio** returns to the view as it was.
+- The mannequin, idle and walk clips are Quaternius' *Universal Animation Library* (CC0). The stage sits on its own layer (29), which the capture camera culls, so it never reaches OBS or PNG output.
+
 ### 2.1 Empty / First-Launch State
 
 ```text

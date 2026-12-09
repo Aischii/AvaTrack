@@ -18,6 +18,9 @@ namespace AvaTrack.Outputs
         /// <summary>Viewport-only guides (rule of thirds, gizmos). Excluded from every output.</summary>
         public const int GuidesLayer = 30;
 
+        /// <summary>The start menu's mannequin stage; never part of OBS or PNG output.</summary>
+        public const int MenuStageLayer = 29;
+
         [SerializeField] private OutputResolution _resolution = OutputResolution.Fhd1080;
         [SerializeField] private BackgroundMode _background = BackgroundMode.Transparent;
         [SerializeField] private Color _solidColor = new Color(0.12f, 0.14f, 0.18f, 1f);
@@ -157,7 +160,7 @@ namespace AvaTrack.Outputs
             Camera cam = Camera;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = ClearColorFor(_background, _solidColor);
-            cam.cullingMask = ~((1 << UiLayer) | (1 << GuidesLayer));
+            cam.cullingMask = ~((1 << UiLayer) | (1 << GuidesLayer) | (1 << MenuStageLayer));
             cam.allowHDR = false;
             cam.allowMSAA = true;
         }

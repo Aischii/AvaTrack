@@ -8,6 +8,9 @@ using System.Threading.Tasks;
 using AvaTrack.Core.Outputs;
 using AvaTrack.Core.Tracking;
 using AvaTrack.Outputs;
+using AvaTrack.Core.Avatars;
+using AvaTrack.Editor.StartMenu;
+using AvaTrack.UI.StartMenu;
 using AvaTrack.UI.Studio;
 using Newtonsoft.Json;
 using UnityEditor;
@@ -38,6 +41,8 @@ namespace AvaTrack.Editor
             "card-settings", "mode-simple-btn", "mode-advanced-btn", "theme-dark-btn", "theme-light-btn", "autohide-toggle", "shortcut-list",
             "bottom-bar", "rail-avatar", "rail-tracking", "rail-output", "rail-settings",
             "live-calibrate", "live-away", "live-photo", "live-golive", "live-hide",
+            "start-menu", "menu-folder-btn", "menu-avatar-btn", "menu-last-btn", "menu-last-hint",
+            "menu-library", "menu-library-title", "menu-library-list", "menu-back-btn", "back-to-menu-btn",
         };
 
         private static readonly string[] IconNames =
@@ -188,11 +193,42 @@ namespace AvaTrack.Editor
                   && root.Q("shortcut-list").childCount >= 6,
                 "dropdowns and shortcut list populated");
 
-            // ---- Avatar through the session ----
+            // ---- Start menu ----
             string vrm = Path.Combine(Application.streamingAssetsPath, "M2", "uLipSync-VRM1.vrm");
+            string savedRecent = PlayerPrefs.GetString("AvaTrack.RecentAvatars", string.Empty);
+            string savedLibrary = PlayerPrefs.GetString("AvaTrack.LibraryFolder", string.Empty);
+            StartMenuController menu = null;
+            try
+            {
+                menu = RunStartMenu(details, session, controller, rig, tree, vrm);
+            }
+            finally
+            {
+                PlayerPrefs.SetString("AvaTrack.LibraryFolder", savedLibrary);
+            }
+
+            // ---- Avatar through the session ----
             bool loaded = AwaitSync(session.LoadAvatarAsync(vrm), "Studio avatar load");
             Check(loaded && session.HasAvatar, $"session loads VRM ({session.StatusMessage})");
             if (!session.HasAvatar) return;
+            Check(menu != null && !menu.IsOpen && !controller.IsMenuOpen && !menu.Stage.gameObject.activeSelf,
+                "loading an avatar from the menu hands over to the studio");
+            Check(session.ResolveLastAvatar(out string noneMissing) == vrm && noneMissing == null,
+                "Use last avatar resolves the avatar just loaded");
+            PlayerPrefs.SetString("AvaTrack.RecentAvatars", "C:/gone/missing-avatar.vrm\n" + vrm);
+            Check(session.ResolveLastAvatar(out string missingName) == vrm && missingName == "missing-avatar.vrm",
+                "a moved/deleted last avatar falls back to the next Recent one and names the missing file");
+            PlayerPrefs.SetString("AvaTrack.RecentAvatars", vrm);
+
+            Vector3 studioCamPos = session.ViewportCamera.transform.position;
+            menu.Show(true);
+            Check(menu.IsOpen && menu.CanReturn && !session.Host.Current.RootObject.activeSelf,
+                "Back to menu: menu over the studio with Back to studio, avatar hidden");
+            menu.Hide();
+            Check(!menu.IsOpen && session.Host.Current.RootObject.activeSelf
+                  && (session.ViewportCamera.transform.position - studioCamPos).magnitude < 0.01f,
+                "Back to studio restores the avatar and the studio view");
+            if (!string.IsNullOrEmpty(savedRecent)) PlayerPrefs.SetString("AvaTrack.RecentAvatars", savedRecent + "\n" + vrm);
 
             controller.Refresh();
             Check(!string.IsNullOrEmpty(session.FaceTierLabel) && root.Q("empty-state").style.display == DisplayStyle.None
@@ -310,6 +346,110 @@ namespace AvaTrack.Editor
             Check(!session.IsTracking, "tracking stops");
 
             session.Host.Unload();
+        }
+
+        private static StartMenuController RunStartMenu(Dictionary<string, object> details, StudioSession session,
+            StudioUIController controller, CaptureRig rig, VisualElement tree, string vrm)
+        {
+            // Third-party assets: CC0 Quaternius mannequin with only the two clips the menu plays.
+            Check(File.Exists(QuaterniusImportSettings.Folder + "License.txt")
+                  && File.ReadAllText(QuaterniusImportSettings.Folder + "License.txt").Contains("CC0"),
+                "Quaternius animation library ships with its CC0 licence");
+            var importer = (ModelImporter)AssetImporter.GetAtPath(QuaterniusImportSettings.FbxPath);
+            var avatarAsset = AssetDatabase.LoadAllAssetsAtPath(QuaterniusImportSettings.FbxPath).OfType<UnityEngine.Avatar>().FirstOrDefault();
+            Check(importer != null && importer.animationType == ModelImporterAnimationType.Human
+                  && avatarAsset != null && avatarAsset.isValid && avatarAsset.isHuman,
+                "mannequin imports as a valid Humanoid");
+            AnimationClip idle = QuaterniusImportSettings.LoadClip(QuaterniusImportSettings.IdleClip);
+            AnimationClip walk = QuaterniusImportSettings.LoadClip(QuaterniusImportSettings.WalkClip);
+            int clipCount = AssetDatabase.LoadAllAssetsAtPath(QuaterniusImportSettings.FbxPath).OfType<AnimationClip>()
+                .Count(c => !c.name.StartsWith("__preview__"));
+            Check(idle != null && walk != null && idle.isLooping && walk.isLooping && clipCount == 2,
+                $"Idle_Loop and Walk_Loop import looping, other clips dropped ({clipCount} clips)");
+
+            var menu = controller.GetComponent<StartMenuController>();
+            Check(menu != null && menu.Stage != null, "studio scene has the start menu and its stage");
+            if (menu == null || menu.Stage == null) return menu;
+
+            StartMenuStage stage = menu.Stage;
+            stage.Build();
+            Check(stage.Figure != null && stage.FigureAnimator != null && stage.FigureAnimator.isHuman
+                  && stage.FigureAnimator.runtimeAnimatorController is UnityEditor.Animations.AnimatorController ac
+                  && ac.parameters.Any(p => p.name == StartMenuAssets.WalkingParam),
+                "stage mannequin has a humanoid Animator with the idle/walk controller");
+            Check(stage.GetComponentsInChildren<Transform>(true).All(t => t.gameObject.layer == StartMenuStage.StageLayer)
+                  && (rig.Camera.cullingMask & (1 << StartMenuStage.StageLayer)) == 0,
+                "stage lives on its own layer and never reaches OBS/PNG output");
+
+            stage.StartWalk();
+            float maxRadius = 0f;
+            for (int i = 0; i < 100 && stage.IsWalking; i++)
+            {
+                stage.Step(0.05f);
+                maxRadius = Mathf.Max(maxRadius, stage.Figure.localPosition.magnitude);
+            }
+            bool finished = !stage.IsWalking;
+            for (int i = 0; i < 40; i++) stage.Step(0.05f);
+            Check(finished && maxRadius > 0.5f && maxRadius < StartMenuStage.StageRadius,
+                $"walk loops around the stage and stays on it (max {maxRadius:F2} m)");
+            Check(stage.Figure.localPosition.magnitude < 0.01f
+                  && Vector3.Angle(stage.Figure.forward, Vector3.forward) < 1f && stage.IdleRemaining > 0f,
+                "after the walk it settles back facing the camera and idles");
+
+            // Library scan: names and embedded thumbnails without loading models.
+            string folder = Path.Combine(VerificationReportPaths.ReportDirectory, "m3", "library");
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(Path.Combine(folder, "sub"));
+            File.Copy(vrm, Path.Combine(folder, "Hoodie.vrm"));
+            File.Copy(Path.Combine(Application.streamingAssetsPath, "M2", "uLipSync-VRM0.vrm"), Path.Combine(folder, "sub", "Legacy.vrm"));
+            File.WriteAllBytes(Path.Combine(folder, "broken.vrm"), new byte[] { 1, 2, 3, 4 });
+            File.WriteAllText(Path.Combine(folder, "notes.txt"), "not an avatar");
+
+            var sw = Stopwatch.StartNew();
+            List<AvatarLibraryEntry> entries = AvatarLibrary.Scan(folder);
+            details["libraryScanMs"] = sw.ElapsedMilliseconds;
+            Check(entries.Count == 3, $"library lists .vrm files in the folder and one level down ({entries.Count})");
+            Check(entries.Count(e => e.Thumbnail != null) == 2
+                  && entries.Any(e => e.Kind == "VRM 1.0") && entries.Any(e => e.Kind == "VRM 0.x"),
+                "embedded VRM 0.x and 1.0 thumbnails read from the file");
+            AvatarLibraryEntry broken = entries.FirstOrDefault(e => e.Path.EndsWith("broken.vrm"));
+            Check(broken != null && broken.Thumbnail == null && broken.DisplayName == "broken" && broken.Initials == "B",
+                "unreadable file still listed by name with an initials placeholder");
+
+            // Menu on first launch.
+            PlayerPrefs.DeleteKey("AvaTrack.RecentAvatars");
+            PlayerPrefs.DeleteKey("AvaTrack.LibraryFolder");
+            menu.Configure(session, controller, stage);
+            menu.Bind(tree);
+            menu.Show(false);
+            controller.Refresh();
+            VisualElement root = controller.Root;
+            Check(menu.IsOpen && controller.IsMenuOpen && !menu.CanReturn && stage.gameObject.activeSelf
+                  && root.Q("empty-state").style.display == DisplayStyle.None,
+                "start menu covers the studio on launch (no empty state, no Back to studio)");
+            Check(!root.Q<Button>("menu-last-btn").enabledSelf && ((TextElement)root.Q("menu-last-hint")).text == "No avatar used yet"
+                  && ((TextElement)root.Q("menu-folder-btn")).text == "Select folder",
+                "Use last avatar disabled with a hint on a true first launch");
+            Vector3 toStage = stage.Figure.position + Vector3.up - session.ViewportCamera.transform.position;
+            Check(Vector3.Dot(toStage.normalized, session.ViewportCamera.transform.forward) > 0.95f,
+                "viewport camera framed on the mannequin");
+
+            session.LibraryFolder = folder;
+            menu.Bind(tree);
+            menu.ApplyEntries(entries);
+            var cards = root.Q("menu-library-list").Query(className: "library-card").ToList();
+            Check(root.Q("menu-library").ClassListContains("has-folder") && cards.Count == 3
+                  && cards.Count(c => c.Q(className: "library-thumb").resolvedStyle.backgroundImage.texture != null
+                                      || c.Q(className: "library-thumb").style.backgroundImage.value.texture != null) == 2
+                  && cards.Count(c => c.Q(className: "library-initials") != null) == 1
+                  && ((TextElement)root.Q("menu-folder-btn")).text == "Change folder",
+                "folder avatars appear as a card strip with thumbnails or initials");
+
+            PlayerPrefs.SetString("AvaTrack.RecentAvatars", vrm);
+            menu.Show(false);
+            Check(root.Q<Button>("menu-last-btn").enabledSelf && ((TextElement)root.Q("menu-last-hint")).text == Path.GetFileName(vrm),
+                "Use last avatar enabled and names the file");
+            return menu;
         }
 
         // ---- Helpers ------------------------------------------------------------------------------

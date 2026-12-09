@@ -8,7 +8,8 @@ namespace AvaTrack.UI.Studio
     /// <summary>
     /// Command-line hooks for the player, used for scripted checks and for opening an avatar from a shortcut:
     /// <c>-avatrack-avatar &lt;path&gt;</c>, <c>-avatrack-theme light|dark</c>, <c>-avatrack-mode simple|advanced</c>,
-    /// <c>-avatrack-card avatar|tracking|output|settings</c>,
+    /// <c>-avatrack-card avatar|tracking|output|settings</c>, <c>-avatrack-library &lt;folder&gt;</c> (start menu
+    /// avatar folder), <c>-avatrack-menu-walk</c> (start the mannequin's walk now),
     /// <c>-avatrack-screenshot &lt;png&gt;</c> (captures the window, UI included, then quits).
     /// </summary>
     public sealed class StudioLaunchArgs : MonoBehaviour
@@ -31,6 +32,8 @@ namespace AvaTrack.UI.Studio
             bool advanced = Array.IndexOf(args, "-avatrack-advanced") >= 0;
             string mode = Value(args, "-avatrack-mode");
             string card = Value(args, "-avatrack-card");
+            string library = Value(args, "-avatrack-library");
+            bool walk = Array.IndexOf(args, "-avatrack-menu-walk") >= 0;
 
             yield return null; // let the UI bind
 
@@ -39,6 +42,19 @@ namespace AvaTrack.UI.Studio
                 if (theme != null) _ui.SetLightTheme(string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase));
                 if (advanced) _ui.SetAdvanced(true);
                 if (mode != null) _ui.SetAdvanced(string.Equals(mode, "advanced", StringComparison.OrdinalIgnoreCase));
+            }
+
+            var menu = GetComponent<AvaTrack.UI.StartMenu.StartMenuController>();
+            if (menu != null && !string.IsNullOrEmpty(library))
+            {
+                menu.SetLibraryFolder(library);
+                while (!menu.LastScan.IsCompleted) yield return null;
+            }
+            if (menu != null && walk && menu.Stage != null)
+            {
+                menu.Stage.StartWalk();
+                float walkUntil = Time.realtimeSinceStartup + 1.2f;
+                while (Time.realtimeSinceStartup < walkUntil) yield return null;
             }
 
             if (!string.IsNullOrEmpty(avatar) && _session != null)

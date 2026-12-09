@@ -24,6 +24,7 @@ namespace AvaTrack.UI.Studio
     public sealed class StudioSession : MonoBehaviour
     {
         private const string RecentKey = "AvaTrack.RecentAvatars";
+        private const string LibraryFolderKey = "AvaTrack.LibraryFolder";
         private const int MaxRecent = 5;
 
         [SerializeField] private Camera _viewportCamera;
@@ -47,6 +48,9 @@ namespace AvaTrack.UI.Studio
 
         /// <summary>Raised whenever anything the UI shows has changed.</summary>
         public event Action Changed;
+
+        /// <summary>Raised after an avatar finished loading successfully.</summary>
+        public event Action AvatarLoaded;
 
         /// <summary>Raised for each new status message (shown as a toast). The bool is true for errors.</summary>
         public event Action<string, bool> StatusRaised;
@@ -115,6 +119,60 @@ namespace AvaTrack.UI.Studio
             }
         }
 
+        /// <summary>The avatar library folder picked on the start menu ("" when none).</summary>
+        public string LibraryFolder
+        {
+            get => PlayerPrefs.GetString(LibraryFolderKey, string.Empty);
+            set
+            {
+                PlayerPrefs.SetString(LibraryFolderKey, value ?? string.Empty);
+                PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>Recent avatar paths as stored, including ones that no longer exist.</summary>
+        public IReadOnlyList<string> RecentAvatarsRaw
+        {
+            get
+            {
+                var list = new List<string>();
+                foreach (string p in PlayerPrefs.GetString(RecentKey, string.Empty).Split('\n'))
+                {
+                    if (!string.IsNullOrWhiteSpace(p)) list.Add(p);
+                }
+                return list;
+            }
+        }
+
+        /// <summary>
+        /// "Use last avatar": the most recent avatar that still exists. <paramref name="missingName"/> names the
+        /// last-used file when it was moved or deleted and an older one was picked instead.
+        /// </summary>
+        public string ResolveLastAvatar(out string missingName)
+        {
+            missingName = null;
+            IReadOnlyList<string> raw = RecentAvatarsRaw;
+            for (int i = 0; i < raw.Count; i++)
+            {
+                if (File.Exists(raw[i]))
+                {
+                    if (i > 0) missingName = Path.GetFileName(raw[0]);
+                    return raw[i];
+                }
+            }
+            if (raw.Count > 0) missingName = Path.GetFileName(raw[0]);
+            return null;
+        }
+
+        /// <summary>Shows or hides the loaded avatar (hidden while the start menu is open).</summary>
+        public void SetAvatarVisible(bool visible)
+        {
+            if (HasAvatar && _host.Current.RootObject != null)
+            {
+                _host.Current.RootObject.SetActive(visible);
+            }
+        }
+
         public IReadOnlyList<string> RecentAvatars
         {
             get
@@ -151,6 +209,7 @@ namespace AvaTrack.UI.Studio
                 }
                 _captureRig?.SyncToFollowCamera();
                 SetStatus($"Loaded {AvatarName}", false);
+                AvatarLoaded?.Invoke();
                 return true;
             }
             catch (Exception ex)

@@ -14,6 +14,7 @@
 | **VMC / OSC (Optional)** | [`hecomi/uOSC`](https://github.com/hecomi/uOSC) | MIT | Optional VMC/OSC interoperability |
 | **iFacialMocap Receiver** | Native C# `System.Net.Sockets.UdpClient` | Built-in .NET | Port `49983` ARKit UDP listener (zero external deps) |
 | **UI System** | Unity UI Toolkit (`UXML` / `USS`) | Built-in Unity 6 | Modern Dark/Light studio UI & radial wheel |
+| **Start Menu Mannequin & Motion** | [Quaternius Universal Animation Library](https://quaternius.itch.io/universal-animation-library) (Standard, v3.0) | CC0 1.0 | Grey mannequin + `Idle_Loop` / `Walk_Loop`, bundled unmodified under `StartMenu/ThirdParty/Quaternius` |
 
 ---
 

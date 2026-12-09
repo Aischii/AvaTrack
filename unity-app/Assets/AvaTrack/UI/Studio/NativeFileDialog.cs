@@ -55,6 +55,76 @@ namespace AvaTrack.UI.Studio
             }
         }
 
+        /// <summary>Shows the Windows folder picker. Returns the chosen folder, or null if cancelled or unsupported.</summary>
+        public static string PickFolder(string title)
+        {
+            if (!IsSupported)
+            {
+                return null;
+            }
+
+            IntPtr pidl = IntPtr.Zero;
+            IntPtr path = Marshal.AllocHGlobal(MaxPathChars * 2);
+            try
+            {
+                var info = new BrowseInfo
+                {
+                    hwndOwner = GetActiveWindow(),
+                    lpszTitle = title,
+                    ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON,
+                };
+
+                pidl = SHBrowseForFolderW(ref info);
+                if (pidl == IntPtr.Zero || !SHGetPathFromIDListW(pidl, path))
+                {
+                    return null;
+                }
+
+                string result = Marshal.PtrToStringUni(path);
+                return string.IsNullOrEmpty(result) ? null : result;
+            }
+            catch (DllNotFoundException)
+            {
+                return null;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return null;
+            }
+            finally
+            {
+                if (pidl != IntPtr.Zero) CoTaskMemFree(pidl);
+                Marshal.FreeHGlobal(path);
+            }
+        }
+
+        private const int MaxPathChars = 1024;
+        private const uint BIF_RETURNONLYFSDIRS = 0x00000001;
+        private const uint BIF_NEWDIALOGSTYLE = 0x00000040;
+        private const uint BIF_NONEWFOLDERBUTTON = 0x00000200;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct BrowseInfo
+        {
+            public IntPtr hwndOwner;
+            public IntPtr pidlRoot;
+            public IntPtr pszDisplayName;
+            public string lpszTitle;
+            public uint ulFlags;
+            public IntPtr lpfn;
+            public IntPtr lParam;
+            public int iImage;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SHBrowseForFolderW(ref BrowseInfo info);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool SHGetPathFromIDListW(IntPtr pidl, IntPtr pszPath);
+
+        [DllImport("ole32.dll")]
+        private static extern void CoTaskMemFree(IntPtr ptr);
+
         private const int OFN_FILEMUSTEXIST = 0x00001000;
         private const int OFN_PATHMUSTEXIST = 0x00000800;
         private const int OFN_NOCHANGEDIR = 0x00000008;

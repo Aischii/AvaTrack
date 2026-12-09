@@ -66,6 +66,9 @@ namespace AvaTrack.UI.Studio
         public bool IsZen => _root != null && _root.ClassListContains("is-zen");
         public bool IsIdle => _root != null && _root.ClassListContains("is-idle");
         public bool AutoHide { get; private set; } = true;
+
+        /// <summary>Set by the start menu while it covers the studio: viewport input and shortcuts pause.</summary>
+        public bool IsMenuOpen { get; set; }
         public string OpenCardId { get; private set; }
         public bool IsChecklistExpanded => _root != null && !_root.Q("checklist").ClassListContains("is-collapsed");
         public int ToastCount => _root?.Q("toast-stack")?.childCount ?? 0;
@@ -170,7 +173,7 @@ namespace AvaTrack.UI.Studio
 
         private void Update()
         {
-            HandleShortcuts();
+            if (!IsMenuOpen) HandleShortcuts();
             UpdateIdle(Time.realtimeSinceStartup, Input.mousePosition != _lastMouse || Input.anyKey);
             _lastMouse = Input.mousePosition;
 
@@ -360,6 +363,7 @@ namespace AvaTrack.UI.Studio
             surface.RegisterCallback<PointerDownEvent>(e =>
             {
                 MarkActivity();
+                if (IsMenuOpen) return;
                 if (OpenCardId != null)
                 {
                     CloseCards();
@@ -397,7 +401,7 @@ namespace AvaTrack.UI.Studio
             surface.RegisterCallback<WheelEvent>(e =>
             {
                 MarkActivity();
-                if (_session == null || !_session.HasAvatar || _session.CameraController == null) return;
+                if (IsMenuOpen || _session == null || !_session.HasAvatar || _session.CameraController == null) return;
                 if (Mathf.Abs(e.delta.y) > 0.001f) _session.CameraController.Zoom(-Mathf.Sign(e.delta.y));
                 e.StopPropagation();
             });
@@ -461,7 +465,7 @@ namespace AvaTrack.UI.Studio
             bool tracking = _session.IsTracking;
             bool live = _session.IsSpoutActive;
 
-            Show("empty-state", !hasAvatar && !_session.IsLoading);
+            Show("empty-state", !hasAvatar && !_session.IsLoading && !IsMenuOpen);
             RefreshRecent(hasAvatar);
 
             // Checklist.
