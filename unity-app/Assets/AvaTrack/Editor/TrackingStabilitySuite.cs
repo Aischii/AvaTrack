@@ -134,9 +134,9 @@ namespace AvaTrack.Editor
                 bool yawOk = mirror ? yaw > 15f : yaw < -15f; // avatar +yaw = its right
                 Check(headOff < 1f && yawOk, $"{m}: head neutral when facing camera ({headOff:F1} deg) and turns the right way (yaw {yaw:F0})");
 
-                // Hands: MediaPipe's "Left" (selfie convention) is the person's right hand.
+                // Hands: MediaPipe's "Right" is the person's right hand.
                 var hands = new HandsSample { t = 1.0 };
-                var hand = new HandSample { label = "Left", score = 0.95f };
+                var hand = new HandSample { label = "Right", score = 0.95f };
                 for (int f = 0; f < 5; f++)
                 {
                     int b = 1 + f * 4;
@@ -193,7 +193,7 @@ namespace AvaTrack.Editor
             asm.SolvePose(pose, body);
 
             var hands = new HandsSample { t = 1.0 };
-            var hand = new HandSample { label = "Left", score = 0.95f, wristImage = new Vector3(0.30f, 0.45f, 0f), middleImage = new Vector3(0.30f, 0.33f, 0f) };
+            var hand = new HandSample { label = "Right", score = 0.95f, wristImage = new Vector3(0.30f, 0.45f, 0f), middleImage = new Vector3(0.30f, 0.33f, 0f) };
             for (int f = 0; f < 5; f++)
             {
                 int b = 1 + f * 4;
@@ -323,9 +323,9 @@ namespace AvaTrack.Editor
             var assembler = new MediaPipeFrameAssembler { Mirror = true };
             var body = new UnifiedUpperBodyFrame();
             var rng = new Random(2);
-            assembler.SolveHands(HandsWith(0.0, rng, 0f, ("Right", 0.9f)), body);
+            assembler.SolveHands(HandsWith(0.0, rng, 0f, ("Left", 0.9f)), body);
             Check(body.RightHand.IsTracked && !body.LeftHand.IsTracked && Mathf.Approximately(body.RightHand.Confidence, 0.9f),
-                "mirrored: MediaPipe 'Right' (the person's left hand) drives the avatar's right hand with its real score");
+                "mirrored: MediaPipe 'Left' (the person's left hand) drives the avatar's right hand with its real score");
             assembler.SolveHands(new HandsSample { t = Dt }, body);
             Check(!body.LeftHand.IsTracked && !body.RightHand.IsTracked, "no hands in a frame clears both hands (no frozen hand)");
         }
@@ -397,7 +397,7 @@ namespace AvaTrack.Editor
                 double t = i * Dt;
                 // 0-3 s tracked (with 3 mm noise), one-frame dropout at 2 s, lost from 6 s.
                 bool present = i < 180 && i != 60;
-                HandsSample s = present ? HandsWith(t, rng, 0.003f, ("Right", 0.92f)) : new HandsSample { t = t };
+                HandsSample s = present ? HandsWith(t, rng, 0.003f, ("Left", 0.92f)) : new HandsSample { t = t };
                 rawAssembler.SolveHands(s, rawBody);
                 assembler.SolveHands(s, body);
                 if (i < 180 && i != 60) rawFingers.Add((Quaternion[])rawBody.RightHand.FingerRotations.Clone());
@@ -489,6 +489,31 @@ namespace AvaTrack.Editor
 
         // ---- Real recordings ---------------------------------------------------------------------------
 
+        /// <summary>On real footage, MediaPipe's hand label must match the pose model's wrist on that side.</summary>
+        private static void HandednessCheck(string name, List<LandmarkRecorder.Entry> entries)
+        {
+            PoseSample lastPose = null;
+            int agree = 0, total = 0;
+            foreach (LandmarkRecorder.Entry e in entries)
+            {
+                if (e.Pose != null && e.Pose.image != null) lastPose = e.Pose;
+                if (e.Hands == null || lastPose == null || e.T - lastPose.t > 0.2) continue;
+                foreach (HandSample h in e.Hands.hands)
+                {
+                    Vector2 w = h.wristImage;
+                    float dl = (w - (Vector2)lastPose.image[15]).sqrMagnitude, dr = (w - (Vector2)lastPose.image[16]).sqrMagnitude;
+                    bool nearLeft = dl < dr;
+                    bool saysLeft = string.Equals(h.label, "Left", StringComparison.OrdinalIgnoreCase);
+                    total++;
+                    if (nearLeft == saysLeft) agree++;
+                }
+            }
+            if (total >= 20)
+            {
+                Check(agree >= total * 0.8f, $"{name}: hand labels match the person's side on real footage ({agree}/{total})");
+            }
+        }
+
         private static void ReplayRecordings(Dictionary<string, object> details)
         {
             var folders = new[]
@@ -512,6 +537,7 @@ namespace AvaTrack.Editor
             {
                 List<LandmarkRecorder.Entry> entries = LandmarkRecorder.Load(clip);
                 ReplayStats stats = Replay(entries);
+                HandednessCheck(Path.GetFileName(clip), entries);
                 bool still = Path.GetFileName(clip).StartsWith("still", StringComparison.OrdinalIgnoreCase);
                 results.Add(new { clip = Path.GetFileName(clip), still, stats });
                 if (still && stats.HeadRaw > 0f)
