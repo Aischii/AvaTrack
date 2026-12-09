@@ -81,6 +81,9 @@ namespace AvaTrack.Tracking.Fusion
         /// <summary>Webcam expression strength (1 = full); see FaceShaping. iPhone faces are left as they are.</summary>
         public float FaceStrength { get; set; } = 1f;
 
+        /// <summary>Multiplier on head rotation after calibration (1 = as tracked).</summary>
+        public float HeadRange { get; set; } = 1f;
+
         private ResponsivenessPreset _responsiveness = ResponsivenessPreset.Snappy;
         private double _lastIphonePacketTime = -999.0;
         private double _lastIphoneStampSeen = -999.0;
@@ -158,6 +161,7 @@ namespace AvaTrack.Tracking.Fusion
 
             // The face model's head turn is far better than the body model's nose/ear estimate: when both run,
             // the face drives neck and head (neck takes about a third).
+            if (hasFace && !Mathf.Approximately(HeadRange, 1f)) _rawFace.HeadRotation = ScaleQuaternion(_rawFace.HeadRotation, HeadRange);
             if (hasFace && hasBody && ActiveMode != TrackingSourceMode.IPhoneOnly)
             {
                 Quaternion neck = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.35f);

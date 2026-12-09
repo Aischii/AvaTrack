@@ -381,6 +381,7 @@ namespace AvaTrack.UI.Studio
                     Responsiveness = _responsiveness,
                     IsAwayModeActive = _away,
                     FaceStrength = FaceStrength,
+                    HeadRange = HeadRange,
                 };
 
                 _autoCalibrateAt = -1f;
@@ -522,6 +523,20 @@ namespace AvaTrack.UI.Studio
         /// <summary>The wizard runs its own calibration; this stops the automatic one for the current start.</summary>
         public void SuppressAutoCalibrate() => _autoCalibratePending = false;
         private float _autoCalibrateAt = -1f;
+
+        private const string HeadRangeKey = "AvaTrack.HeadRange";
+
+        /// <summary>Head movement multiplier, 0.5–2 (remembered).</summary>
+        public float HeadRange
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetFloat(HeadRangeKey, 1.2f), 0.5f, 2f);
+            set
+            {
+                value = Mathf.Clamp(value, 0.5f, 2f);
+                PlayerPrefs.SetFloat(HeadRangeKey, value);
+                if (_router != null) _router.HeadRange = value;
+            }
+        }
 
         /// <summary>Webcam expression strength, 0.5–1.5 (remembered).</summary>
         public float FaceStrength

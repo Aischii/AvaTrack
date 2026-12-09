@@ -314,8 +314,12 @@ namespace AvaTrack.Editor
             var guard2 = new FaceKit.HeadGuard();
             guard2.Filter(Quaternion.identity, true, g0);
             Quaternion turn = guard2.Filter(Quaternion.Euler(0f, 8f, 0f), true, Quaternion.Euler(0f, 7f, 0f));
-            Check(Quaternion.Angle(Quaternion.identity, spike) < 5f && Quaternion.Angle(turn, Quaternion.Euler(0f, 8f, 0f)) < 0.01f,
-                $"head cross-check: a spike the points don't confirm is damped ({Quaternion.Angle(Quaternion.identity, spike):F1}°), a real turn passes");
+            var guard3 = new FaceKit.HeadGuard();
+            guard3.Filter(Quaternion.identity, true, g0);
+            Quaternion nod = guard3.Filter(Quaternion.Euler(10f, 0f, 0f), true, Quaternion.Euler(0.5f, 0f, 0f));
+            Check(Quaternion.Angle(Quaternion.identity, spike) < 5f && Quaternion.Angle(turn, Quaternion.Euler(0f, 8f, 0f)) < 0.01f
+                  && Quaternion.Angle(nod, Quaternion.Euler(10f, 0f, 0f)) < 0.01f,
+                $"head cross-check: a 20° one-frame spike is damped ({Quaternion.Angle(Quaternion.identity, spike):F1}°); turns and nods the 2D points barely show pass");
             Vector3[] tilted = EyePoints(0f, 0f);
             tilted[FaceKit.Chin] += new Vector3(0.04f, 0f, 0f);
             bool built = FaceKit.GeometricHead(EyePoints(0f, 0f), 4f / 3f, out Quaternion gh);

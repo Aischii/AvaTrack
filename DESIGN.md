@@ -103,11 +103,14 @@ Section headers in sentence case ("Tracking source"), not all caps. Help text is
 | Toast | `.toast` | `.is-error` adds a close button. |
 | Camera preview | `.preview-window` | Docked in the panel (`.is-docked`). Mirrored, overlay toggle, status line. |
 | Wizard | `.wizard-*` | Source options, live frame with target figure, check chips (`.is-ok`), countdown banner. |
+| Slider | `.styled-slider` + `.slider-head` | Row of name (left) and value "85%" (right, muted bold) above a full-width 4 px rounded track with a 16 px accent knob. No number box. Added in code by `StudioUIController.StyleControls`. |
+| Switch | `.switch` + `.switch-knob` | Every Toggle: label left, 36×20 pill on the right, white knob; `:checked` turns it accent and moves the knob. No square checkboxes. |
 | Scrollbar | Unity scroller | 6 px rounded pill thumb, no track or arrows, `--scroll-thumb`. Applies to every ScrollView under `studio-root`. |
 
 Rules for every control:
 - It never shrinks below its content: children of cards and rows have `flex-shrink: 0`. Only the scroll area shrinks.
 - Every icon-only button has a tooltip; tests check this.
+- No square controls: number boxes, checkboxes and inputs are rounded or replaced (sliders, switches).
 - Live or on states use `--accent-live`, never only a text change.
 
 ## Motion

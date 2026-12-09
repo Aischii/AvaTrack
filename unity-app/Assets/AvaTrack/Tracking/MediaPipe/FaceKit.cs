@@ -24,7 +24,7 @@ namespace AvaTrack.Tracking.MediaPipe
 
         /// <summary>Share of the look weights taken from the iris geometry (the rest stays MediaPipe's).</summary>
         public const float GazeGeometryShare = 0.6f;
-        public const float HorizontalGain = 2.2f, VerticalGain = 2.6f;
+        public const float HorizontalGain = 2.2f, VerticalGain = 3.4f;
 
         /// <summary>
         /// Iris offset inside each eye (x: + = toward image right = the person's left; y: + = down), in half eye widths.
@@ -116,14 +116,16 @@ namespace AvaTrack.Tracking.MediaPipe
         }
 
         /// <summary>
-        /// Rejects head-rotation spikes: if the face model's head jumps far more between frames than the head built
-        /// from the face points does, the new value is mostly a glitch, so only a fifth of the jump is taken.
+        /// Rejects head-rotation spikes: a jump of more than <see cref="SpikeDegrees"/> in one frame that the head
+        /// built from the face points doesn't show at all is a glitch, so only a fifth of it is taken. Ordinary
+        /// motion, including nods (which barely change the 2D points), always passes.
         /// </summary>
         public sealed class HeadGuard
         {
             private Quaternion _prevModel, _prevGeo, _prevOut;
             private bool _have;
             public int Rejected { get; private set; }
+            public const float SpikeDegrees = 15f;
 
             public Quaternion Filter(Quaternion model, bool haveGeo, Quaternion geo)
             {
@@ -138,7 +140,7 @@ namespace AvaTrack.Tracking.MediaPipe
                 _prevModel = model;
                 _prevGeo = geo;
                 Quaternion result = model;
-                if (dModel > 4f && dModel > 3f * dGeo + 2f)
+                if (dModel > SpikeDegrees && dGeo < 2f)
                 {
                     result = Quaternion.Slerp(_prevOut, model, 0.2f);
                     Rejected++;

@@ -164,6 +164,8 @@ namespace AvaTrack.UI.Studio
             Root.style.width = StyleKeyword.Auto;
             Root.style.height = StyleKeyword.Auto;
             Root.Q("camera-preview-resize").style.display = DisplayStyle.None;
+            // The panel's "Show camera preview" switch opens and closes it; no title or close button needed.
+            Root.Q("camera-preview-header").style.display = DisplayStyle.None;
         }
 
         public void Open()
@@ -256,15 +258,15 @@ namespace AvaTrack.UI.Studio
         {
             if (!hasVideo) return string.Empty;
             float camFps = cam.IsRunning || cam.PreviewIsTopDown ? cam.CameraFps : _cameraFps;
-            string size = $"{tex.width}×{tex.height} · camera {camFps:F0} fps · app {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):F0} fps";
-            size += "\n" + cam.CaptureBackend;
-            if (!cam.IsRunning) return size + " · tracking off";
+            string backend = cam.CaptureBackend.Replace("Media Foundation ", string.Empty).Replace("Unity ", string.Empty);
+            string video = $"{backend} · camera {camFps:F0} fps";
+            if (!cam.IsRunning) return video + " · tracking off";
             double now = Time.realtimeSinceStartupAsDouble;
-            string Mark(bool ok) => ok ? "✓" : "✗";
+            string Mark(bool ok) => ok ? "✓" : "–";
             bool face = now - cam.LastFaceSampleTime < StaleSeconds;
             bool body = now - cam.LastBodySampleTime < StaleSeconds;
-            return $"Face {Mark(face)}  Body {Mark(body)}  L hand {Mark(cam.LeftHandTracked)}  R hand {Mark(cam.RightHandTracked)}\n"
-                   + $"{size} · face {_rates.x} · body {_rates.y} · hands {_rates.z} /s";
+            return $"Face {Mark(face)}   Body {Mark(body)}   Left hand {Mark(cam.LeftHandTracked)}   Right hand {Mark(cam.RightHandTracked)}\n"
+                   + $"{video} · tracking {_rates.x}/s";
         }
 
         // ---- Overlay -----------------------------------------------------------------------------

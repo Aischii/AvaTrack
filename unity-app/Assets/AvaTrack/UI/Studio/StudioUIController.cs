@@ -175,6 +175,7 @@ namespace AvaTrack.UI.Studio
                 if (source != null) source.index = i;
             });
             Click("wizard-btn", () => Wizard?.Open());
+            StyleControls(); // again for the preview and wizard controls built in code
             Preview.DevicePicked += name =>
             {
                 if (_session != null && _session.CameraDevices.Length > 0) _session.CameraDevice = name;
@@ -184,6 +185,7 @@ namespace AvaTrack.UI.Studio
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
             BindLook();
+            StyleControls();
             var faceMode = _root.Q<DropdownField>("face-mode");
             if (faceMode != null)
             {
@@ -202,6 +204,12 @@ namespace AvaTrack.UI.Studio
                 trackerMode.choices = new List<string> { "Fluid", "Smooth", "Eco" };
                 trackerMode.index = _session != null ? (int)_session.TrackerMode : 1;
                 trackerMode.RegisterValueChangedCallback(_ => { if (_session != null) _session.TrackerMode = (TrackerMode)trackerMode.index; });
+            }
+            var headRange = _root.Q<Slider>("head-range");
+            if (headRange != null)
+            {
+                headRange.SetValueWithoutNotify(_session != null ? _session.HeadRange * 100f : 120f);
+                headRange.RegisterValueChangedCallback(e => { if (_session != null) _session.HeadRange = e.newValue / 100f; });
             }
             var faceStrength = _root.Q<Slider>("face-strength");
             if (faceStrength != null)
@@ -311,6 +319,50 @@ namespace AvaTrack.UI.Studio
             _root.EnableInClassList("panel-collapsed", collapsed);
             PlayerPrefs.SetInt(PanelPref, collapsed ? 1 : 0);
             MarkActivity();
+        }
+
+        private readonly List<KeyValuePair<Slider, Label>> _sliderValues = new List<KeyValuePair<Slider, Label>>();
+
+        /// <summary>
+        /// DESIGN.md controls: sliders get a "Label ··· 85%" row above a full-width track (no square number box);
+        /// toggles become switches (a knob inside the checkmark, moved by the :checked state in USS).
+        /// </summary>
+        private void StyleControls()
+        {
+            _sliderValues.Clear();
+            foreach (Slider s in _root.Query<Slider>().ToList())
+            {
+                if (s.ClassListContains("styled-slider") || s.GetFirstAncestorOfType<Scroller>() != null) continue;
+                s.AddToClassList("styled-slider");
+                var head = new VisualElement();
+                head.AddToClassList("slider-head");
+                var name = new Label(s.label ?? string.Empty);
+                name.AddToClassList("slider-name");
+                var value = new Label();
+                value.AddToClassList("slider-value");
+                head.Add(name);
+                head.Add(value);
+                s.label = string.Empty;
+                s.showInputField = false;
+                s.parent.Insert(s.parent.IndexOf(s), head);
+                s.RegisterValueChangedCallback(e => value.text = $"{Mathf.RoundToInt(e.newValue)}%");
+                value.text = $"{Mathf.RoundToInt(s.value)}%";
+                _sliderValues.Add(new KeyValuePair<Slider, Label>(s, value));
+            }
+            foreach (Toggle t in _root.Query<Toggle>().ToList())
+            {
+                VisualElement check = t.Q(className: "unity-toggle__checkmark");
+                if (check == null || check.Q(className: "switch-knob") != null) continue;
+                t.AddToClassList("switch");
+                var knob = new VisualElement { pickingMode = PickingMode.Ignore };
+                knob.AddToClassList("switch-knob");
+                check.Add(knob);
+            }
+        }
+
+        private void RefreshSliderValues()
+        {
+            foreach (KeyValuePair<Slider, Label> p in _sliderValues) p.Value.text = $"{Mathf.RoundToInt(p.Key.value)}%";
         }
 
         private void BindLook()
@@ -698,6 +750,7 @@ namespace AvaTrack.UI.Studio
             _root.Q("panel-away-btn")?.EnableInClassList("is-live", _session.AwayMode);
             SetText("status-detail", BuildStatusText(tracking));
             RefreshLimits();
+            RefreshSliderValues();
             SetText("iphone-endpoint", $"iFacialMocap: {_session.IPhoneEndpoint}");
             bool recording = _session.IsRecordingLandmarks;
             SetText("record-status", recording ? $"Recording… {Mathf.RoundToInt(_session.RecordingProgress * 100f)}% (click again to stop)"

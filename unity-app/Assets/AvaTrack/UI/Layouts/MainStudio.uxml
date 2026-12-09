@@ -145,6 +145,11 @@
                         <ui:Label text="How much movement is smoothed. Realtime follows most closely; Smooth and Smoothest calm jitter but add a little delay. Fast moves still come through quickly." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card">
+                        <ui:Label text="Head movement" class="option-title" />
+                        <ui:Slider name="head-range" low-value="50" high-value="200" value="120" />
+                        <ui:Label text="How far the avatar's head turns, tilts and nods compared with yours. Raise it if small head moves barely show." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
                         <ui:Label text="Tracker mode" class="option-title" />
                         <ui:DropdownField name="tracker-mode" />
                         <ui:Label text="Fluid tracks every camera frame (most CPU). Smooth caps at 30 per second, Eco at 20; both look for hands less often while none are visible." class="option-help" />
