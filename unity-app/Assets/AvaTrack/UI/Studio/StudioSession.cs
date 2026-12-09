@@ -304,6 +304,7 @@ namespace AvaTrack.UI.Studio
 
                 if (useWebcam && _webcam != null)
                 {
+                    ApplyCameraSettings(restart: false);
                     _webcam.Notice -= OnTrackerNotice;
                     _webcam.Notice += OnTrackerNotice;
                     _webcam.StartSource();
@@ -419,6 +420,89 @@ namespace AvaTrack.UI.Studio
             {
                 if (_webcam != null) _webcam.MirrorTracking = value;
                 Changed?.Invoke();
+            }
+        }
+
+        // ---- Camera ---------------------------------------------------------------------------
+
+        private const string CameraDeviceKey = "AvaTrack.CameraDevice";
+        private const string CameraResolutionKey = "AvaTrack.CameraResolution";
+
+        public static readonly Vector2Int[] CameraResolutions =
+        {
+            new Vector2Int(640, 480), new Vector2Int(1280, 720), new Vector2Int(1920, 1080),
+        };
+        public static readonly string[] CameraResolutionLabels = { "640 × 480", "1280 × 720", "1920 × 1080" };
+
+        public MediaPipeTrackingSource Webcam => _webcam;
+        public string[] CameraDevices => MediaPipeTrackingSource.DeviceNames();
+
+        /// <summary>The chosen webcam name ("" = first camera). Switching reopens an open camera.</summary>
+        public string CameraDevice
+        {
+            get => PlayerPrefs.GetString(CameraDeviceKey, string.Empty);
+            set
+            {
+                value ??= string.Empty;
+                if (value == CameraDevice) return;
+                PlayerPrefs.SetString(CameraDeviceKey, value);
+                PlayerPrefs.Save();
+                ApplyCameraSettings(restart: true);
+                LogEvent("camera device", new { device = value });
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>Index into <see cref="CameraResolutions"/> (default 1280 × 720).</summary>
+        public int CameraResolutionIndex
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetInt(CameraResolutionKey, 1), 0, CameraResolutions.Length - 1);
+            set
+            {
+                value = Mathf.Clamp(value, 0, CameraResolutions.Length - 1);
+                if (value == CameraResolutionIndex) return;
+                PlayerPrefs.SetInt(CameraResolutionKey, value);
+                PlayerPrefs.Save();
+                ApplyCameraSettings(restart: true);
+                LogEvent("camera resolution", new { resolution = CameraResolutionLabels[value] });
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>Opens the camera for the preview window (or lets it close when tracking is off).</summary>
+        public bool PreviewOpen
+        {
+            get => _webcam != null && _webcam.PreviewRequested;
+            set
+            {
+                if (_webcam == null) return;
+                ApplyCameraSettings(restart: false);
+                _webcam.PreviewRequested = value;
+                _webcam.Overlay.Enabled = value && _overlayEnabled;
+                Changed?.Invoke();
+            }
+        }
+
+        private bool _overlayEnabled = true;
+        public bool OverlayEnabled
+        {
+            get => _overlayEnabled;
+            set
+            {
+                _overlayEnabled = value;
+                if (_webcam != null) _webcam.Overlay.Enabled = value && _webcam.PreviewRequested;
+            }
+        }
+
+        private void ApplyCameraSettings(bool restart)
+        {
+            if (_webcam == null) return;
+            _webcam.RequestedDeviceName = CameraDevice;
+            _webcam.RequestedResolution = CameraResolutions[CameraResolutionIndex];
+            if (restart && _webcam.PreviewTexture != null)
+            {
+                _webcam.RestartCamera();
+                SetStatus($"Camera: {_webcam.ActiveDeviceName ?? "none"} at {CameraResolutionLabels[CameraResolutionIndex]}", false);
             }
         }
 

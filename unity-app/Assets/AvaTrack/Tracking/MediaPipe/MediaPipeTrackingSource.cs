@@ -90,7 +90,84 @@ namespace AvaTrack.Tracking.MediaPipe
         public bool IsReceivingData => _isRunning && (Time.realtimeSinceStartupAsDouble - Math.Max(_lastFaceSampleTime, _lastBodySampleTime)) < 0.75;
         public WebCamTexture PreviewTexture => _webCamTexture;
 
-        public string RequestedDeviceName { get => _requestedDeviceName; set => _requestedDeviceName = value; }
+        public string RequestedDeviceName { get => _requestedDeviceName; set => _requestedDeviceName = value ?? string.Empty; }
+        public Vector2Int RequestedResolution
+        {
+            get => new Vector2Int(_requestedWidth, _requestedHeight);
+            set { _requestedWidth = Mathf.Max(160, value.x); _requestedHeight = Mathf.Max(120, value.y); }
+        }
+
+        /// <summary>Detected points for the camera preview overlay (filled only while enabled).</summary>
+        public TrackingOverlay Overlay { get; } = new TrackingOverlay();
+
+        /// <summary>The camera actually opened, or null when it is off.</summary>
+        public string ActiveDeviceName { get; private set; }
+
+        /// <summary>Webcam names Windows reports, in order.</summary>
+        public static string[] DeviceNames()
+        {
+            WebCamDevice[] devices = WebCamTexture.devices;
+            if (devices == null) return new string[0];
+            var names = new string[devices.Length];
+            for (int i = 0; i < devices.Length; i++) names[i] = devices[i].name;
+            return names;
+        }
+
+        private bool _previewRequested;
+
+        /// <summary>
+        /// Keeps the camera open for the preview window even while tracking is off.
+        /// The camera closes once neither tracking nor the preview needs it.
+        /// </summary>
+        public bool PreviewRequested
+        {
+            get => _previewRequested;
+            set
+            {
+                _previewRequested = value;
+                if (value) EnsureCamera();
+                else if (!_isRunning) ReleaseCamera();
+            }
+        }
+
+        public bool LeftHandTracked { get { lock (_bodyLock) return _bodyBuffer.LeftHand.IsTracked; } }
+        public bool RightHandTracked { get { lock (_bodyLock) return _bodyBuffer.RightHand.IsTracked; } }
+        public double LastFaceSampleTime => _lastFaceSampleTime;
+        public double LastBodySampleTime => _lastBodySampleTime;
+
+        /// <summary>Reopens the camera with the current device and resolution, if it is open.</summary>
+        public void RestartCamera()
+        {
+            if (_webCamTexture == null) return;
+            ReleaseCamera();
+            EnsureCamera();
+        }
+
+        private bool EnsureCamera()
+        {
+            if (_webCamTexture != null) return true;
+            string[] names = DeviceNames();
+            if (names.Length == 0)
+            {
+                UnityEngine.Debug.LogWarning("[MediaPipeTrackingSource] No webcam devices detected.");
+                return false;
+            }
+            string deviceName = System.Array.IndexOf(names, _requestedDeviceName) >= 0 ? _requestedDeviceName : names[0];
+            _webCamTexture = new WebCamTexture(deviceName, _requestedWidth, _requestedHeight, _requestedFps);
+            _webCamTexture.Play();
+            ActiveDeviceName = deviceName;
+            return true;
+        }
+
+        private void ReleaseCamera()
+        {
+            if (_webCamTexture == null) return;
+            _webCamTexture.Stop();
+            Destroy(_webCamTexture);
+            _webCamTexture = null;
+            ActiveDeviceName = null;
+            _readbackPending = false;
+        }
         public PoseModelTier PoseTier { get => _poseModelTier; set => _poseModelTier = value; }
         public bool MirrorTracking { get => _mirrorTracking; set => _mirrorTracking = value; }
         public bool AllowForwardBackMovement { get => _allowForwardBackMovement; set => _allowForwardBackMovement = value; }
@@ -112,18 +189,7 @@ namespace AvaTrack.Tracking.MediaPipe
                 return;
             }
 
-            if (WebCamTexture.devices == null || WebCamTexture.devices.Length == 0)
-            {
-                UnityEngine.Debug.LogWarning("[MediaPipeTrackingSource] No webcam devices detected.");
-                return;
-            }
-
-            string deviceName = string.IsNullOrWhiteSpace(_requestedDeviceName)
-                ? WebCamTexture.devices[0].name
-                : _requestedDeviceName;
-
-            _webCamTexture = new WebCamTexture(deviceName, _requestedWidth, _requestedHeight, _requestedFps);
-            _webCamTexture.Play();
+            if (!EnsureCamera()) return;
 
             _assembler.Reset();
             _assembler.Mirror = _mirrorTracking;
@@ -134,13 +200,8 @@ namespace AvaTrack.Tracking.MediaPipe
         public void StopSource()
         {
             _isRunning = false;
-
-            if (_webCamTexture != null)
-            {
-                _webCamTexture.Stop();
-                Destroy(_webCamTexture);
-                _webCamTexture = null;
-            }
+            if (!_previewRequested) ReleaseCamera();
+            Overlay.Clear();
 
             DisposeTasks();
             ReleaseRing();
@@ -378,6 +439,7 @@ namespace AvaTrack.Tracking.MediaPipe
         private void OnFaceResult(FaceLandmarkerResult result, Mediapipe.Image image, long timestampMs)
         {
             double tsSec = timestampMs * 0.001;
+            Overlay.SetFace(result.faceLandmarks, tsSec);
             FaceSample sample = MediaPipeSamples.FromFace(result, tsSec);
             if (sample == null) return;
             Recorder?.Add(sample);
@@ -403,6 +465,7 @@ namespace AvaTrack.Tracking.MediaPipe
         {
             double tsSec = timestampMs * 0.001;
             System.Threading.Interlocked.Increment(ref _poseResultsInWindow);
+            Overlay.SetPose(result.poseLandmarks, tsSec);
             PoseSample sample = MediaPipeSamples.FromPose(result, tsSec);
             if (sample == null) return;
             Recorder?.Add(sample);
@@ -437,6 +500,7 @@ namespace AvaTrack.Tracking.MediaPipe
         private void OnHandResult(HandLandmarkerResult result, Mediapipe.Image image, long timestampMs)
         {
             double tsSec = timestampMs * 0.001;
+            Overlay.SetHands(result.handLandmarks, tsSec);
             HandsSample sample = MediaPipeSamples.FromHands(result, tsSec);
             Recorder?.Add(sample);
             _assembler.SolveHands(sample, _handWork);
@@ -496,6 +560,7 @@ namespace AvaTrack.Tracking.MediaPipe
 
         private void OnDestroy()
         {
+            _previewRequested = false;
             StopSource();
         }
 

@@ -63,6 +63,9 @@ namespace AvaTrack.UI.Studio
         public VisualElement Root => _root;
         public bool IsAdvanced => _root != null && _root.ClassListContains("mode-advanced");
         public bool IsLightTheme => _root != null && _root.ClassListContains("theme-light");
+        /// <summary>Floating camera preview (Tracking card → Preview).</summary>
+        public CameraPreviewWindow Preview { get; private set; }
+
         public bool IsZen => _root != null && _root.ClassListContains("is-zen");
         public bool IsIdle => _root != null && _root.ClassListContains("is-idle");
         public bool AutoHide { get; private set; } = true;
@@ -81,6 +84,7 @@ namespace AvaTrack.UI.Studio
         private void OnDisable()
         {
             Unsubscribe();
+            Preview?.Close();
         }
 
         /// <summary>Wires every control. Public so tests can bind a cloned tree without a running panel.</summary>
@@ -126,6 +130,25 @@ namespace AvaTrack.UI.Studio
                 if (_session != null) _session.SetDebugLog(e.newValue);
             });
             Dropdown("tracking-source", TrackingChoices, 0, null);
+            _root.Q<DropdownField>("tracking-source")?.RegisterValueChangedCallback(_ => Refresh());
+            Click("preview-btn", () => Preview?.Toggle());
+            Dropdown("camera-resolution", StudioSession.CameraResolutionLabels,
+                _session != null ? _session.CameraResolutionIndex : 1, i => _session.CameraResolutionIndex = i);
+            var cameraDevice = _root.Q<DropdownField>("camera-device");
+            cameraDevice?.RegisterValueChangedCallback(e =>
+            {
+                if (_session != null && cameraDevice.index >= 0 && _session.CameraDevices.Length > 0) _session.CameraDevice = e.newValue;
+            });
+            if (Preview != null)
+            {
+                Preview.Close();
+                Preview.Root.RemoveFromHierarchy();
+            }
+            Preview = new CameraPreviewWindow(_root, _session);
+            Preview.DevicePicked += name =>
+            {
+                if (_session != null && _session.CameraDevices.Length > 0) _session.CameraDevice = name;
+            };
             Dropdown("motion-style", Enum.GetNames(typeof(MotionStylePreset)).Take(3).ToArray(),
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
@@ -180,6 +203,11 @@ namespace AvaTrack.UI.Studio
         private void Update()
         {
             if (!IsMenuOpen) HandleShortcuts();
+            if (Preview != null)
+            {
+                Preview.SetSuppressed(IsMenuOpen || IsZen);
+                Preview.Tick(Time.unscaledDeltaTime);
+            }
             UpdateIdle(Time.realtimeSinceStartup, Input.mousePosition != _lastMouse || Input.anyKey);
             _lastMouse = Input.mousePosition;
 
@@ -439,6 +467,35 @@ namespace AvaTrack.UI.Studio
             _session.StartTracking(mode);
         }
 
+        private string[] _deviceCache;
+        private float _deviceScanAt;
+
+        private void RefreshCameraChoices()
+        {
+            // Device lookups are cheap but not free; rescan every few seconds so plugged-in cameras appear.
+            if (_deviceCache == null || Time.realtimeSinceStartup >= _deviceScanAt)
+            {
+                _deviceCache = _session.CameraDevices;
+                _deviceScanAt = Time.realtimeSinceStartup + 3f;
+            }
+            string chosen = _session.CameraDevice;
+            string active = System.Array.IndexOf(_deviceCache, chosen) >= 0 ? chosen
+                : _deviceCache.Length > 0 ? _deviceCache[0] : string.Empty;
+
+            var dropdown = _root.Q<DropdownField>("camera-device");
+            if (dropdown != null)
+            {
+                var list = _deviceCache.Length > 0 ? new List<string>(_deviceCache) : new List<string> { "No camera found" };
+                if (dropdown.choices == null || !dropdown.choices.SequenceEqual(list)) dropdown.choices = list;
+                int index = Mathf.Max(0, list.IndexOf(active));
+                if (dropdown.index != index) dropdown.SetValueWithoutNotify(list[index]);
+                dropdown.SetEnabled(_deviceCache.Length > 0);
+            }
+            _root.Q<DropdownField>("camera-resolution")?.SetValueWithoutNotify(
+                StudioSession.CameraResolutionLabels[_session.CameraResolutionIndex]);
+            Preview?.SetDevices(_deviceCache, active);
+        }
+
         private void ToggleRecording(string label)
         {
             if (_session.IsRecordingLandmarks) _session.StopLandmarkRecording();
@@ -513,6 +570,10 @@ namespace AvaTrack.UI.Studio
             SetText("tracking-start-btn", tracking ? "Stop" : "Start camera");
             _root.Q("tracking-start-btn")?.EnableInClassList("is-live", tracking);
             _root.Q("tracking-source")?.SetEnabled(!tracking);
+            int sourceIndex = _root.Q<DropdownField>("tracking-source")?.index ?? 0;
+            Show("camera-settings", sourceIndex != 1);
+            RefreshCameraChoices();
+            SetText("preview-btn", Preview != null && Preview.IsOpen ? "Hide preview" : "Preview");
             SetText("iphone-endpoint", $"iFacialMocap: {_session.IPhoneEndpoint}");
             bool recording = _session.IsRecordingLandmarks;
             SetText("record-status", recording ? $"Recording… {Mathf.RoundToInt(_session.RecordingProgress * 100f)}% (click again to stop)"

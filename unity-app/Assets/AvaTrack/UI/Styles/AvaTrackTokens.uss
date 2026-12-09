@@ -642,3 +642,54 @@
 .start-menu.can-return .menu-back {
     display: flex;
 }
+
+/* ---- Camera preview window (floating, never in capture output) ---- */
+.preview-window {
+    padding: 10px 12px 12px 12px;
+    flex-direction: column;
+}
+.preview-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    cursor: move-arrow;
+    padding-bottom: 6px;
+}
+.preview-controls {
+    flex-direction: row;
+    align-items: center;
+}
+.preview-device {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 80px;
+    margin-left: 0;
+}
+.preview-frame {
+    flex-grow: 1;
+    margin-top: 8px;
+    border-radius: 8px;
+    overflow: hidden;
+    background-color: rgb(16, 18, 24);
+    justify-content: center;
+    align-items: center;
+}
+.preview-placeholder {
+    color: rgb(170, 176, 190);
+}
+.preview-status {
+    margin-top: 6px;
+    white-space: normal;
+}
+.preview-resize {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 14px;
+    height: 14px;
+    border-right-width: 3px;
+    border-bottom-width: 3px;
+    border-color: rgba(128, 136, 150, 0.7);
+    border-bottom-right-radius: 4px;
+    cursor: resize-up-left;
+}

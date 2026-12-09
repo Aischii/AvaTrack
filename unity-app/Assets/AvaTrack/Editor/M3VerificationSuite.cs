@@ -44,6 +44,7 @@ namespace AvaTrack.Editor
             "start-menu", "menu-folder-btn", "menu-avatar-btn", "menu-last-btn", "menu-last-hint",
             "menu-library", "menu-library-title", "menu-library-list", "menu-back-btn", "back-to-menu-btn",
             "record-still-btn", "record-moving-btn", "debug-log-toggle", "debug-log-status",
+            "camera-settings", "camera-device", "camera-resolution", "preview-btn",
         };
 
         private static readonly string[] IconNames =
@@ -362,6 +363,8 @@ namespace AvaTrack.Editor
                   && AvaTrack.Tracking.MediaPipe.LandmarkRecorder.Load(logPath).Count == 0,
                 $"debug log toggle writes a replayable log with events ({lines.Length} lines)");
 
+            RunCameraPreview(session, controller, root);
+
             session.Host.Unload();
         }
 
@@ -504,6 +507,60 @@ namespace AvaTrack.Editor
             stats.OpaqueFraction = px.Length > 0 ? (float)opaque / px.Length : 0f;
             Object.DestroyImmediate(tex);
             return stats;
+        }
+
+        private static void RunCameraPreview(StudioSession session, StudioUIController controller, VisualElement root)
+        {
+            // Camera picker: resolution choices persist and reach the webcam source (camera stays closed here).
+            var res = root.Q<DropdownField>("camera-resolution");
+            Check(res != null && res.choices.Count == 3 && res.choices[1] == "1280 × 720",
+                "camera resolution offers 640×480 / 1280×720 / 1920×1080");
+            int before = session.CameraResolutionIndex;
+            session.CameraResolutionIndex = 2;
+            session.StartTracking(TrackingSourceMode.IPhoneOnly);
+            session.StopTracking();
+            Check(PlayerPrefs.GetInt("AvaTrack.CameraResolution", -1) == 2 && session.CameraResolutionIndex == 2,
+                "camera resolution is remembered");
+            session.CameraResolutionIndex = before;
+            var device = root.Q<DropdownField>("camera-device");
+            controller.Refresh();
+            Check(device != null && device.choices.Count >= 1, $"camera dropdown lists devices ({device?.choices.Count})");
+
+            var source = root.Q<DropdownField>("tracking-source");
+            source.index = 1;
+            controller.Refresh();
+            bool hiddenForIphone = root.Q("camera-settings").style.display == DisplayStyle.None;
+            source.index = 0;
+            controller.Refresh();
+            Check(hiddenForIphone && root.Q("camera-settings").style.display == DisplayStyle.Flex,
+                "camera settings show for Webcam/Hybrid and hide for iPhone only");
+
+            // Preview window: built into the UI panel (not a scene camera), closed by default, overlay toggle.
+            CameraPreviewWindow preview = controller.Preview;
+            Check(preview != null && preview.Root.parent == root && !preview.IsOpen
+                  && preview.Root.style.display == DisplayStyle.None
+                  && root.Q("camera-preview-video") != null && root.Q<Toggle>("camera-preview-overlay") != null
+                  && root.Q("camera-preview-resize") != null,
+                "camera preview window exists in the UI panel, closed by default, with overlay toggle and resize grip");
+            Check(session.Webcam == null || !session.PreviewOpen, "preview does not hold the camera while closed");
+
+            // Overlay geometry: letterboxing and MediaPipe → panel mapping (mirror + bottom-up buffer).
+            Rect fit = CameraPreviewWindow.FitRect(new Rect(0, 0, 400, 400), 16f / 9f);
+            Check(Mathf.Approximately(fit.width, 400f) && Mathf.Abs(fit.height - 225f) < 0.01f && Mathf.Abs(fit.y - 87.5f) < 0.01f,
+                "preview fits 16:9 video inside the window");
+            Rect box = new Rect(10, 20, 200, 100);
+            Vector2 plain = CameraPreviewWindow.ToPanel(new Vector2(0.25f, 0.1f), box, false);
+            Vector2 mirrored = CameraPreviewWindow.ToPanel(new Vector2(0.25f, 0.1f), box, true);
+            Check(Mathf.Approximately(plain.x, 60f) && Mathf.Approximately(plain.y, 110f)
+                  && Mathf.Approximately(mirrored.x, 160f) && Mathf.Approximately(mirrored.y, 110f),
+                "overlay points map onto the picture, mirrored with the video");
+
+            var overlay = new AvaTrack.Tracking.MediaPipe.TrackingOverlay();
+            overlay.SetRaw(null, new Vector2[33], new[] { new Vector2[21] }, 5.0);
+            var snap = new AvaTrack.Tracking.MediaPipe.TrackingOverlay.Snapshot();
+            overlay.CopyTo(snap);
+            Check(snap.PoseCount == 33 && snap.HandCount == 1 && snap.FaceCount == 0 && snap.PoseTime == 5.0,
+                "overlay snapshot carries pose and hand points");
         }
 
         private static void Check(bool condition, string label)

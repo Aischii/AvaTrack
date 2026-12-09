@@ -95,10 +95,16 @@
             </ui:VisualElement>
             <ui:Label text="SOURCE" class="section-label" />
             <ui:DropdownField name="tracking-source" />
+            <ui:VisualElement name="camera-settings">
+                <ui:Label text="CAMERA" class="section-label" />
+                <ui:DropdownField name="camera-device" tooltip="Which webcam to use" />
+                <ui:DropdownField name="camera-resolution" tooltip="Higher resolution can help hands at a distance but costs CPU" />
+            </ui:VisualElement>
             <ui:Label name="tracking-detail" text="Camera is off" class="muted" />
             <ui:VisualElement class="button-row">
                 <ui:Button name="tracking-start-btn" text="Start camera" class="primary" />
                 <ui:Button name="calibrate-btn" text="Calibrate" class="secondary" tooltip="Ctrl+K" />
+                <ui:Button name="preview-btn" text="Preview" class="secondary" tooltip="Show the camera with what the tracker detects" />
             </ui:VisualElement>
             <ui:Label text="MOTION STYLE" class="section-label" />
             <ui:DropdownField name="motion-style" />
