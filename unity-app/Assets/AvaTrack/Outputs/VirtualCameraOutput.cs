@@ -57,14 +57,53 @@ namespace AvaTrack.Outputs
         public static string InstalledDllPath =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AvaTrack", Dll + ".dll");
 
-        /// <summary>Copies the DLL to ProgramData and registers it, after one Windows admin prompt.</summary>
-        public Task<bool> Install() => RunElevated(
-            $"/c mkdir \"{Path.GetDirectoryName(InstalledDllPath)}\" 2>nul & copy /y \"{BundledDllPath}\" \"{InstalledDllPath}\" && regsvr32 /s \"{InstalledDllPath}\"");
+        /// <summary>True when the installed camera DLL differs from the one in this build (install again to update).</summary>
+        public static bool NeedsUpdate
+        {
+            get
+            {
+                if (Time.unscaledTime < _updateCheckedAt) return _needsUpdate;
+                _updateCheckedAt = Time.unscaledTime + 2f;
+                _needsUpdate = CompareInstalled();
+                return _needsUpdate;
+            }
+        }
+        private static float _updateCheckedAt = -1f;
+        private static bool _needsUpdate;
+
+        private static bool CompareInstalled()
+        {
+            {
+                try
+                {
+                    var a = new FileInfo(BundledDllPath);
+                    var b = new FileInfo(InstalledDllPath);
+                    if (!a.Exists || !b.Exists) return false;
+                    if (a.Length != b.Length) return true;
+                    byte[] x = File.ReadAllBytes(a.FullName), y = File.ReadAllBytes(b.FullName);
+                    for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return true;
+                    return false;
+                }
+                catch (Exception) { return false; }
+            }
+        }
+
+        /// <summary>
+        /// Copies the DLL to ProgramData and registers it, after one Windows admin prompt. The camera services are
+        /// stopped first so an older copy they hold can be replaced (Windows restarts them on demand).
+        /// </summary>
+        public Task<bool> Install()
+        {
+            StopOutput();
+            return RunElevated(
+                "/c net stop FrameServerMonitor >nul 2>&1 & net stop FrameServer >nul 2>&1 & " +
+                $"mkdir \"{Path.GetDirectoryName(InstalledDllPath)}\" 2>nul & copy /y \"{BundledDllPath}\" \"{InstalledDllPath}\" && regsvr32 /s \"{InstalledDllPath}\"");
+        }
 
         public Task<bool> Uninstall()
         {
             StopOutput();
-            return RunElevated($"/c regsvr32 /u /s \"{InstalledDllPath}\" & del /f /q \"{InstalledDllPath}\" 2>nul");
+            return RunElevated($"/c regsvr32 /u /s \"{InstalledDllPath}\" & net stop FrameServerMonitor >nul 2>&1 & net stop FrameServer >nul 2>&1 & del /f /q \"{InstalledDllPath}\" 2>nul");
         }
 
         private async Task<bool> RunElevated(string args)
@@ -97,6 +136,7 @@ namespace AvaTrack.Outputs
             if (IsActive) { _source = source; return true; }
             if (!Supported) { LastError = "Needs Windows 11"; return false; }
             if (!Installed) { LastError = "Install the camera first"; return false; }
+            if (NeedsUpdate) { LastError = "This version of AvaTrack has a newer camera: click Update AvaTrack Camera"; return false; }
             if (!Call(() => avcam_start() == 1))
             {
                 int hr = _dllOk ? avcam_last_error() : 0;

@@ -916,11 +916,13 @@ namespace AvaTrack.UI.Studio
         public bool VirtualCameraInstalled => VirtualCameraOutput.Installed;
         public bool VirtualCameraOn => _vcam != null && _vcam.IsActive;
         public bool VirtualCameraBusy => _vcam != null && _vcam.Busy;
+        public bool VirtualCameraNeedsUpdate => VirtualCameraInstalled && VirtualCameraOutput.NeedsUpdate;
 
         public string VirtualCameraStatus =>
             !VirtualCameraSupported ? "Needs Windows 11." :
             VirtualCameraBusy ? "Waiting for the Windows admin prompt…" :
             !VirtualCameraInstalled ? (_vcam?.LastError ?? "Not installed.") :
+            VirtualCameraNeedsUpdate ? "An update for AvaTrack Camera is ready: click Update (one admin prompt)." :
             !VirtualCameraOn ? (_vcam?.LastError ?? "Installed. Off.") :
             _vcam.IsDelivering ? "On: an app is showing AvaTrack Camera." :
             "On: pick \"AvaTrack Camera\" in Discord, Zoom, Meet or your browser.";
@@ -957,7 +959,7 @@ namespace AvaTrack.UI.Studio
         {
             if (_vcamRestored || _captureRig == null) return;
             _vcamRestored = true;
-            if (PlayerPrefs.GetInt("AvaTrack.VCam", 0) == 1 && VirtualCameraInstalled) VCam.StartOutput(_captureRig.Target);
+            if (PlayerPrefs.GetInt("AvaTrack.VCam", 0) == 1 && VirtualCameraInstalled && !VirtualCameraNeedsUpdate) VCam.StartOutput(_captureRig.Target);
         }
 
         public void SetSpout(bool enabled)

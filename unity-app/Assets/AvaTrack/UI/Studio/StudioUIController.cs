@@ -401,7 +401,7 @@ namespace AvaTrack.UI.Studio
 
             Click("recenter-btn", () => _session.Recenter());
             Click("vcam-btn", () => _session.SetVirtualCamera(!_session.VirtualCameraOn));
-            Click("vcam-install-btn", () => _session.InstallVirtualCamera(!_session.VirtualCameraInstalled));
+            Click("vcam-install-btn", () => _session.InstallVirtualCamera(!_session.VirtualCameraInstalled || _session.VirtualCameraNeedsUpdate));
             var rezero = _root.Q<Toggle>("auto-rezero");
             rezero?.SetValueWithoutNotify(_session.AutoRezero);
             rezero?.RegisterValueChangedCallback(e => _session.AutoRezero = e.newValue);
@@ -431,12 +431,12 @@ namespace AvaTrack.UI.Studio
             if (vcamBtn != null)
             {
                 vcamBtn.text = _session.VirtualCameraOn ? "Turn off" : "Turn on";
-                vcamBtn.SetEnabled(_session.VirtualCameraInstalled && !_session.VirtualCameraBusy);
+                vcamBtn.SetEnabled(_session.VirtualCameraInstalled && !_session.VirtualCameraNeedsUpdate && !_session.VirtualCameraBusy);
             }
             var vcamInstall = _root.Q<Button>("vcam-install-btn");
             if (vcamInstall != null)
             {
-                vcamInstall.text = _session.VirtualCameraInstalled ? "Uninstall" : "Install AvaTrack Camera";
+                vcamInstall.text = !_session.VirtualCameraInstalled ? "Install AvaTrack Camera" : _session.VirtualCameraNeedsUpdate ? "Update AvaTrack Camera" : "Uninstall";
                 vcamInstall.SetEnabled(_session.VirtualCameraSupported && !_session.VirtualCameraBusy);
             }
             var warnings = _session.CameraWarnings;
