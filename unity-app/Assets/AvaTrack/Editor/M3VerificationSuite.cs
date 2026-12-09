@@ -263,6 +263,26 @@ namespace AvaTrack.Editor
             Check(bound && first && !toggledOn && hk.Listening == null && ExpressionHotkeys.BindingFor(prof, "Angry") == null
                   && ExpressionHotkeys.Combo(true, false, true, 0x70) == "Ctrl+Shift+F1",
                 "expression hotkeys: assign by pressing, the key toggles on/off, Esc cancels");
+            var hk2 = new ExpressionHotkeys();
+            string ran = null;
+            hk2.GlobalAction += id => { if (id != null) ran = id; };
+            var prof2 = new AvaTrack.Core.Profiles.AvatarProfileData();
+            hk2.Handle(new[] { "Ctrl+Numpad2" }, prof2, (id, on) => { });
+            hk2.Listen("Joy");
+            hk2.Handle(new[] { "Ctrl+Numpad2" }, prof2, (id, on) => { });
+            bool joyOn = false;
+            hk2.Handle(new[] { "Ctrl+Numpad2" }, prof2, (id, on) => joyOn = on);
+            hk2.Handle(new[] { "Ctrl+Shift+R" }, prof2, (id, on) => { });
+            string afterRecenter = ran;
+            bool cleared = false;
+            hk2.Handle(new[] { "Ctrl+Shift+E" }, prof2, (id, on) => { if (id == "Joy" && !on) cleared = true; });
+            hk2.Listen(ExpressionHotkeys.Recenter);
+            hk2.Handle(new[] { "F9" }, prof2, (id, on) => { });
+            Check(joyOn && afterRecenter == ExpressionHotkeys.Recenter && cleared && hk2.Global[ExpressionHotkeys.Recenter] == "F9",
+                "reset hotkeys: Ctrl+Shift+R re-centers, Ctrl+Shift+E clears toggled expressions, keys can be rebound");
+            controller.Refresh();
+            Check(root.Q("global-hotkey-list").childCount == 2 && root.Q<Toggle>("vmc-toggle") != null && root.Q("recenter-btn") != null,
+                "Body tab has re-center, auto re-zero and the two reset keys; Status tab has VMC receive");
             controller.Refresh();
             Check(root.Q("hotkey-list").childCount > 0 && root.Q<Toggle>("mic-toggle") != null && root.Q("capture-btn") != null,
                 $"Face tab lists the avatar's expressions for hotkeys ({root.Q("hotkey-list").childCount}), mic and capture controls");

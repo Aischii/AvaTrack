@@ -81,6 +81,19 @@ namespace AvaTrack.Tracking.Fusion
         /// <summary>Webcam expression strength (1 = full); see FaceShaping. iPhone faces are left as they are.</summary>
         public float FaceStrength { get; set; } = 1f;
 
+        /// <summary>Set to re-zero head and body to the current pose on the next tick (the re-center hotkey).</summary>
+        public bool RecenterRequested { get; set; }
+        /// <summary>Slowly adopt a new resting head position after ~10 s of sitting still in it.</summary>
+        public bool AutoRezero { get; set; }
+        private double _lastTickTime = -1;
+
+        /// <summary>Optional VMC input (face and body). In Auto it wins over iPhone and webcam while it sends.</summary>
+        public IFaceTrackingSource VmcFace { get; set; }
+        public IBodyTrackingSource VmcBody { get; set; }
+        /// <summary>True while this frame's face came from VMC.</summary>
+        public bool UsingVmcFace { get; private set; }
+        public bool UsingVmcBody { get; private set; }
+
         /// <summary>Expression capture in progress (fed with raw, uncalibrated face frames).</summary>
         public ExpressionCapture Capture { get; set; }
 
@@ -161,6 +174,17 @@ namespace AvaTrack.Tracking.Fusion
                 _calibration.SampleFaceRange(_rawFace, currentTimeSeconds);
             }
 
+            if (RecenterRequested && (hasFace || hasBody))
+            {
+                RecenterRequested = false;
+                _calibration.CaptureNeutralBaseline(_rawFace, _rawBody);
+            }
+            if (AutoRezero && hasFace && !_calibration.IsQuickCalibrating)
+            {
+                _calibration.AutoRezero(_rawFace.HeadRotation, _lastTickTime > 0 ? (float)(currentTimeSeconds - _lastTickTime) : 0f);
+            }
+            _lastTickTime = currentTimeSeconds;
+
             _calibration.ApplyCalibration(_rawFace, _rawBody);
 
             // The face model's head turn is far better than the body model's nose/ear estimate: when both run,
@@ -221,7 +245,7 @@ namespace AvaTrack.Tracking.Fusion
         private void CrossFadeFaceSource(double now)
         {
             bool webcam = ActiveMode == TrackingSourceMode.WebcamOnly || IsUsingIPhoneFailover;
-            ActiveFaceSource = webcam ? "Webcam" : "iPhone";
+            ActiveFaceSource = UsingVmcFace ? "VMC" : webcam ? "Webcam" : "iPhone";
             if (_haveLastFace && webcam != _lastWasWebcam)
             {
                 CopyFace(_lastFace, _fadeFrom);
@@ -252,6 +276,13 @@ namespace AvaTrack.Tracking.Fusion
         {
             _rawFace.Clear();
             IsUsingIPhoneFailover = false;
+            UsingVmcFace = false;
+            if (ActiveMode == TrackingSourceMode.Hybrid && VmcFace != null && VmcFace.TryReadLatestFaceFrame(_rawFace) && _rawFace.IsValid)
+            {
+                UsingVmcFace = true;
+                return true;
+            }
+            _rawFace.Clear();
 
             if (ActiveMode == TrackingSourceMode.WebcamOnly)
             {
@@ -311,6 +342,13 @@ namespace AvaTrack.Tracking.Fusion
 
         private bool ResolveBodySource()
         {
+            _rawBody.IsValid = false;
+            UsingVmcBody = false;
+            if (ActiveMode == TrackingSourceMode.Hybrid && VmcBody != null && VmcBody.TryReadLatestBodyFrame(_rawBody) && _rawBody.IsValid)
+            {
+                UsingVmcBody = true;
+                return true;
+            }
             _rawBody.IsValid = false;
 
             if (ActiveMode == TrackingSourceMode.IPhoneOnly)

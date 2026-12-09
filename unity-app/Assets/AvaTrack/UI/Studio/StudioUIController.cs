@@ -398,6 +398,21 @@ namespace AvaTrack.UI.Studio
             gate?.SetValueWithoutNotify(_session.MicGate * 100f);
             gate?.RegisterValueChangedCallback(e => _session.MicGate = e.newValue / 100f);
             _session.Hotkeys.Changed += () => _hotkeysBuilt++;
+
+            Click("recenter-btn", () => _session.Recenter());
+            var rezero = _root.Q<Toggle>("auto-rezero");
+            rezero?.SetValueWithoutNotify(_session.AutoRezero);
+            rezero?.RegisterValueChangedCallback(e => _session.AutoRezero = e.newValue);
+            var vmc = _root.Q<Toggle>("vmc-toggle");
+            vmc?.SetValueWithoutNotify(_session.VmcEnabled);
+            vmc?.RegisterValueChangedCallback(e => _session.VmcEnabled = e.newValue);
+            var port = _root.Q<IntegerField>("vmc-port");
+            if (port != null)
+            {
+                port.SetValueWithoutNotify(_session.VmcPort);
+                port.isDelayed = true;
+                port.RegisterValueChangedCallback(e => { _session.VmcPort = e.newValue; port.SetValueWithoutNotify(_session.VmcPort); });
+            }
         }
 
         private void RefreshFaceExtras()
@@ -408,6 +423,15 @@ namespace AvaTrack.UI.Studio
             VisualElement fill = _root.Q("mic-meter-fill");
             if (fill != null) fill.style.width = Length.Percent(Mathf.Clamp01(_session.MicLevel) * 100f);
 
+            SetText("vmc-status", _session.VmcStatus);
+            var warnings = _session.CameraWarnings;
+            var warnLabel = _root.Q<Label>("camera-warnings");
+            if (warnLabel != null)
+            {
+                warnLabel.text = string.Join("\n", warnings.ConvertAll(w => "⚠ " + w));
+                warnLabel.style.display = warnings.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            RefreshGlobalHotkeys();
             VisualElement list = _root.Q("hotkey-list");
             if (list == null) return;
             string key = _session.HasAvatar ? _session.AvatarPath : null;
@@ -448,6 +472,32 @@ namespace AvaTrack.UI.Studio
                     clear.AddToClassList("secondary");
                     row.Add(clear);
                 }
+                list.Add(row);
+            }
+        }
+
+        private int _globalBuilt = -1;
+
+        private void RefreshGlobalHotkeys()
+        {
+            VisualElement list = _root.Q("global-hotkey-list");
+            if (list == null || _globalBuilt == _hotkeysBuilt) return;
+            _globalBuilt = _hotkeysBuilt;
+            list.Clear();
+            ExpressionHotkeys hk = _session.Hotkeys;
+            foreach (string id in ExpressionHotkeys.ActionIds)
+            {
+                string action = id;
+                var row = new VisualElement();
+                row.AddToClassList("hotkey-row");
+                row.Add(new Label(ExpressionHotkeys.ActionLabel(action)));
+                string bound = hk.Global.TryGetValue(action, out string c) && !string.IsNullOrEmpty(c) ? c : null;
+                var btn = new Button(() => { if (hk.Listening == action) hk.StopListening(); else hk.Listen(action); })
+                    { name = "hotkey" + action.Substring(1), text = hk.Listening == action ? "Press a key…" : bound ?? "Set key" };
+                btn.AddToClassList("secondary");
+                btn.AddToClassList("hotkey-key");
+                btn.EnableInClassList("is-listening", hk.Listening == action);
+                row.Add(btn);
                 list.Add(row);
             }
         }

@@ -97,7 +97,33 @@ namespace AvaTrack.UI.Studio
 
         public bool IsActive(string expressionId) => _active.TryGetValue(expressionId, out bool a) && a;
 
-        /// <summary>Applies pressed combos: assigns while listening, otherwise toggles the bound expression.</summary>
+        // ---- App-wide actions (not per avatar) ----
+        public const string Recenter = "@recenter", ClearExpressions = "@clear";
+        public static readonly string[] ActionIds = { Recenter, ClearExpressions };
+        public static string ActionLabel(string id) => id == Recenter ? "Re-center head" : "Clear expressions";
+
+        /// <summary>Action id → combo (empty = none). Defaults: Ctrl+Shift+R, Ctrl+Shift+E.</summary>
+        public Dictionary<string, string> Global { get; } = new Dictionary<string, string>
+        {
+            { Recenter, "Ctrl+Shift+R" },
+            { ClearExpressions, "Ctrl+Shift+E" },
+        };
+
+        /// <summary>Raised with an action id when its hotkey is pressed, and after a global binding changes (id null).</summary>
+        public event Action<string> GlobalAction;
+
+        /// <summary>Turns off every expression switched on by a hotkey.</summary>
+        public void ClearAll(Action<string, bool> setExpression)
+        {
+            foreach (string id in new List<string>(_active.Keys))
+            {
+                if (_active[id]) setExpression(id, false);
+            }
+            _active.Clear();
+            Changed?.Invoke();
+        }
+
+        /// <summary>Applies pressed combos: assigns while listening, otherwise runs app actions and toggles bound expressions.</summary>
         public void Handle(IList<string> pressed, AvatarProfileData profile, Action<string, bool> setExpression)
         {
             foreach (string combo in pressed)
@@ -105,12 +131,30 @@ namespace AvaTrack.UI.Studio
                 if (Listening != null)
                 {
                     if (combo.EndsWith("Escape", StringComparison.Ordinal)) { StopListening(); continue; }
+                    if (Listening.StartsWith("@", StringComparison.Ordinal))
+                    {
+                        foreach (string k in new List<string>(Global.Keys)) if (Global[k] == combo) Global[k] = string.Empty;
+                        Global[Listening] = combo;
+                        Listening = null;
+                        GlobalAction?.Invoke(null);
+                        Changed?.Invoke();
+                        continue;
+                    }
+                    foreach (string k in new List<string>(Global.Keys)) if (Global[k] == combo) Global[k] = string.Empty;
                     SetBinding(profile, Listening, combo);
                     Listening = null;
                     Changed?.Invoke();
                     continue;
                 }
-                if (profile?.hotkeys == null || combo.EndsWith("Escape", StringComparison.Ordinal)) continue;
+                bool ranAction = false;
+                foreach (var kv in Global)
+                {
+                    if (string.IsNullOrEmpty(kv.Value) || kv.Value != combo) continue;
+                    ranAction = true;
+                    if (kv.Key == ClearExpressions) ClearAll(setExpression);
+                    GlobalAction?.Invoke(kv.Key);
+                }
+                if (ranAction || profile?.hotkeys == null || combo.EndsWith("Escape", StringComparison.Ordinal)) continue;
                 foreach (HotkeyBindingDto h in profile.hotkeys)
                 {
                     if (h.actionType != "Expression" || h.keyBinding != combo) continue;
@@ -124,12 +168,18 @@ namespace AvaTrack.UI.Studio
 
         public void Tick(StudioSession session)
         {
-            if (session == null || !session.HasAvatar) return;
+            if (session == null) return;
             List<string> pressed = NewlyPressed();
             if (pressed.Count == 0) return;
+            if (!session.HasAvatar)
+            {
+                Handle(pressed, null, (id, on) => { });
+                return;
+            }
             AvatarProfileData profile = session.Host.Profile;
             bool hadListen = Listening != null;
             Handle(pressed, profile, (id, on) => session.Host.Current.SetExpression(id, 1f, on));
+            if (hadListen && Listening == null && !session.HasAvatar) return;
             if (hadListen && Listening == null) session.Host.SaveProfile();
         }
 

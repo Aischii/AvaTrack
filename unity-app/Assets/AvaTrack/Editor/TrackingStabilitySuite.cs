@@ -5,6 +5,7 @@ using System.Linq;
 using AvaTrack.Core.Tracking;
 using AvaTrack.Tracking.Calibration;
 using AvaTrack.Tracking.Fusion;
+using AvaTrack.Tracking.Vmc;
 using AvaTrack.Tracking.MediaPipe;
 using Newtonsoft.Json;
 using UnityEditor;
@@ -76,6 +77,7 @@ namespace AvaTrack.Editor
             FaceKitChecks();
             VrcftChecks();
             ExpressionChecks();
+            Phase4Checks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -284,6 +286,53 @@ namespace AvaTrack.Editor
                 if (outFace.GetWeight(ArkitBlendshape.JawOpen) > 0.2f) moved = true;
             }
             Check(moved, "mic lip sync: with the face lost, talking still opens the mouth");
+        }
+
+        private static void Phase4Checks()
+        {
+            // VMC: a bundle with ARKit + VRM preset blendshapes, Apply, and head/neck/arm bones.
+            var vmc = new VmcReceiver(0);
+            Quaternion headQ = Quaternion.Euler(0f, 20f, 0f), neckQ = Quaternion.Euler(10f, 0f, 0f), armQ = Quaternion.Euler(0f, 0f, 60f);
+            byte[] Bone(string n, Quaternion q) => Osc.Message("/VMC/Ext/Bone/Pos", n, 0f, 0f, 0f, q.x, q.y, q.z, q.w);
+            byte[] packet = Osc.Bundle(
+                Osc.Message("/VMC/Ext/Blend/Val", "jawOpen", 0.7f),
+                Osc.Message("/VMC/Ext/Blend/Val", "Blink_L", 0.9f),
+                Osc.Message("/VMC/Ext/Blend/Val", "Joy", 0.5f),
+                Osc.Message("/VMC/Ext/Blend/Apply"),
+                Bone("Neck", neckQ), Bone("Head", headQ), Bone("LeftUpperArm", armQ), Bone("Spine", Quaternion.identity));
+            typeof(VmcReceiver).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(vmc, true);
+            vmc.Feed(packet, packet.Length);
+            var vf = new UnifiedFaceFrame();
+            var vb = new UnifiedUpperBodyFrame();
+            bool gotF = vmc.TryReadLatestFaceFrame(vf), gotB = vmc.TryReadLatestBodyFrame(vb);
+            Check(gotF && gotB && Mathf.Approximately(vf.GetWeight(ArkitBlendshape.JawOpen), 0.7f) && Mathf.Approximately(vf.GetWeight(ArkitBlendshape.EyeBlinkLeft), 0.9f)
+                  && Mathf.Abs(vf.GetWeight(ArkitBlendshape.MouthSmileLeft) - 0.5f) < 0.01f
+                  && Quaternion.Angle(vf.HeadRotation, neckQ * headQ) < 0.5f && Quaternion.Angle(vb.LeftUpperArmRotation, armQ) < 0.5f,
+                $"VMC receive: ARKit and VRM preset blendshapes, head (neck+head) and arm bones from one OSC bundle (jaw {vf.GetWeight(ArkitBlendshape.JawOpen):F2})");
+
+            var router = new TrackingFusionRouter(null, null, null, null) { ActiveMode = TrackingSourceMode.Hybrid, VmcFace = vmc, VmcBody = vmc };
+            var of = new UnifiedFaceFrame(); var ob = new UnifiedUpperBodyFrame();
+            router.Tick(1.0, of, ob);
+            Check(router.UsingVmcFace && router.UsingVmcBody && router.ActiveFaceSource == "VMC", "VMC drives face and body in Auto");
+            vmc.Dispose();
+
+            // Auto re-zero: after sitting 15 s turned 15 degrees, the neutral has moved most of the way there.
+            var cal = new CalibrationController();
+            cal.Data.HasBodyCalibration = true;
+            Quaternion lean = Quaternion.Euler(0f, 15f, 0f);
+            for (int i = 0; i < 30 * 4; i++) cal.AutoRezero(Quaternion.Euler(0f, (i % 2) * 20f, 0f), 1f / 30f); // moving: nothing
+            bool movingKept = Quaternion.Angle(cal.Data.NeutralHeadRotation, Quaternion.identity) < 0.1f;
+            for (int i = 0; i < 30 * 15; i++) cal.AutoRezero(lean, 1f / 30f);
+            float left = Quaternion.Angle(cal.Data.NeutralHeadRotation, lean);
+            Check(movingKept && left < 5f, $"auto re-zero: moving keeps the neutral; resting 15 s in a new pose moves it there ({left:F1} degrees left)");
+
+            // Camera diagnostics.
+            var ok = CameraDiagnostics.Warnings("Brio 100", 0.45f, 30f, 30, 10);
+            var bad = CameraDiagnostics.Warnings("OBS Virtual Camera", 0.01f, 10f, 30, 10);
+            var ir = CameraDiagnostics.Warnings("Integrated IR Camera", 0.3f, 30f, 30, 10);
+            var dark = CameraDiagnostics.Warnings("USB Camera", 0.1f, 30f, 30, 2);
+            Check(ok.Count == 0 && bad.Count == 3 && ir.Count == 1 && dark.Count == 1,
+                $"camera warnings: none for a good webcam; virtual + covered + slow ({bad.Count}); IR ({ir.Count}); dark ({dark.Count})");
         }
 
         private static void VrcftChecks()

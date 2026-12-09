@@ -105,6 +105,7 @@
                             <ui:Label text="640 × 480 is plenty for tracking; higher helps hands far from the camera but costs CPU." class="option-help" />
                         </ui:VisualElement>
                         <ui:Label name="tracking-detail" text="Camera is off" class="muted" />
+                        <ui:Label name="camera-warnings" text="" class="diag-warning" />
                         <ui:VisualElement class="button-row">
                             <ui:Button name="tracking-start-btn" text="Start camera" class="primary" />
                             <ui:Button name="calibrate-btn" text="Quick calibrate" class="secondary" tooltip="3 s neutral calibration (Ctrl+K)" />
@@ -148,6 +149,15 @@
                         <ui:Label text="Head movement" class="option-title" />
                         <ui:Slider name="head-range" low-value="50" high-value="200" value="120" />
                         <ui:Label text="How far the avatar's head turns, tilts and nods compared with yours. Raise it if small head moves barely show." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Re-center" class="option-title" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="recenter-btn" text="Re-center now" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:Toggle name="auto-rezero" label="Auto re-zero" />
+                        <ui:VisualElement name="global-hotkey-list" />
+                        <ui:Label text="Re-center makes how you sit now the straight-ahead pose. Auto re-zero does it slowly by itself after you rest in a new position for about 10 seconds. The keys work even while you're in OBS or a game; click a key box and press a new key to change it." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card">
                         <ui:Label text="Tracker mode" class="option-title" />
@@ -243,6 +253,13 @@
                         <ui:Label name="status-detail" text="" class="status-text" />
                         <ui:Label name="iphone-endpoint" text="" class="muted" />
                         <ui:Label text="Point iFacialMocap on your iPhone at this address (same Wi-Fi)." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="VMC receive" class="option-title" />
+                        <ui:Toggle name="vmc-toggle" label="Receive VMC" value="true" />
+                        <ui:IntegerField name="vmc-port" label="Port" value="39539" />
+                        <ui:Label name="vmc-status" text="" class="muted" />
+                        <ui:Label text="Face and body from another tracker that sends the VMC protocol (Waidayo, VirtualMotionCapture, XR Animator and others). Set its VMC send address to this PC and the port above. Used by the Auto source and wins over the iPhone and webcam while it sends." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card advanced-only">
                         <ui:Label text="Test recordings" class="option-title" />

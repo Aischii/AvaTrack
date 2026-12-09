@@ -46,6 +46,32 @@ namespace AvaTrack.Tracking.Calibration
             }
         }
 
+        // ---- Automatic re-zero ----
+        public const float RezeroStillSeconds = 10f, RezeroStillDegrees = 6f, RezeroMinOffsetDegrees = 4f, RezeroBlendSeconds = 8f;
+        private Quaternion _rezeroAnchor = Quaternion.identity;
+        private float _rezeroStill;
+
+        /// <summary>
+        /// When the head has rested in one new position for <see cref="RezeroStillSeconds"/>, the neutral slowly
+        /// moves to it (about <see cref="RezeroBlendSeconds"/>), so leaning back in your chair becomes the new
+        /// straight-ahead. Any movement restarts the wait. Feed the raw, uncalibrated head every frame.
+        /// </summary>
+        public void AutoRezero(Quaternion rawHead, float dt)
+        {
+            if (!Data.HasBodyCalibration || dt <= 0f) return;
+            if (Quaternion.Angle(rawHead, _rezeroAnchor) > RezeroStillDegrees)
+            {
+                _rezeroAnchor = rawHead;
+                _rezeroStill = 0f;
+                return;
+            }
+            _rezeroAnchor = Quaternion.Slerp(_rezeroAnchor, rawHead, Mathf.Clamp01(dt * 2f));
+            _rezeroStill += dt;
+            if (_rezeroStill < RezeroStillSeconds) return;
+            if (Quaternion.Angle(Data.NeutralHeadRotation, _rezeroAnchor) < RezeroMinOffsetDegrees) return;
+            Data.NeutralHeadRotation = Quaternion.Slerp(Data.NeutralHeadRotation, _rezeroAnchor, Mathf.Clamp01(dt / RezeroBlendSeconds * 3f));
+        }
+
         public void BeginQuickCalibration(double nowSeconds, float durationSeconds = 3.0f)
         {
             IsQuickCalibrating = true;

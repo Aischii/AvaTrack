@@ -12,6 +12,7 @@ using AvaTrack.Tracking.Calibration;
 using AvaTrack.Tracking.Fusion;
 using AvaTrack.Tracking.IFacialMocap;
 using AvaTrack.Tracking.MediaPipe;
+using AvaTrack.Tracking.Vmc;
 using UnityEngine;
 
 namespace AvaTrack.UI.Studio
@@ -372,6 +373,11 @@ namespace AvaTrack.UI.Studio
 
                 ApplySavedExpressionRange();
                 ILipSyncSource mic = StartMic();
+                if (mode == TrackingSourceMode.Hybrid && VmcEnabled)
+                {
+                    _vmc = new VmcReceiver(VmcPort);
+                    _vmc.StartSource();
+                }
                 _router = new TrackingFusionRouter(
                     useWebcam ? _webcam : null,
                     _iphone,
@@ -386,10 +392,14 @@ namespace AvaTrack.UI.Studio
                     FaceStrength = FaceStrength,
                     HeadRange = HeadRange,
                     LipSyncMode = mic != null ? LipSyncBlendMode.VowelBlend : LipSyncBlendMode.Disabled,
+                    VmcFace = _vmc,
+                    VmcBody = _vmc,
+                    AutoRezero = AutoRezero,
                 };
 
                 _autoCalibrateAt = -1f;
                 _autoCalibratePending = true;
+                _trackingStartedAt = Time.realtimeSinceStartupAsDouble;
                 SetStatus(mode == TrackingSourceMode.WebcamOnly
                     ? "Webcam tracking started"
                     : $"Tracking started — point iFacialMocap at {IPhoneEndpoint}", false);
@@ -412,6 +422,8 @@ namespace AvaTrack.UI.Studio
             _router = null;
             CancelExpressionCapture();
             StopMic();
+            _vmc?.Dispose();
+            _vmc = null;
             if (_webcam != null && _webcam.IsRunning) _webcam.StopSource();
             if (_iphone != null)
             {
@@ -426,8 +438,91 @@ namespace AvaTrack.UI.Studio
             }
         }
 
-        /// <summary>Global expression hotkeys for the loaded avatar.</summary>
-        public ExpressionHotkeys Hotkeys { get; } = new ExpressionHotkeys();
+        /// <summary>Global expression hotkeys for the loaded avatar, plus app-wide re-center / clear keys.</summary>
+        public ExpressionHotkeys Hotkeys
+        {
+            get
+            {
+                if (_hotkeys != null) return _hotkeys;
+                _hotkeys = new ExpressionHotkeys();
+                foreach (string id in ExpressionHotkeys.ActionIds)
+                {
+                    string saved = PlayerPrefs.GetString("AvaTrack.Hotkey" + id, null);
+                    if (saved != null) _hotkeys.Global[id] = saved;
+                }
+                _hotkeys.GlobalAction += OnHotkeyAction;
+                return _hotkeys;
+            }
+        }
+        private ExpressionHotkeys _hotkeys;
+
+        private void OnHotkeyAction(string id)
+        {
+            if (id == null)
+            {
+                foreach (var kv in _hotkeys.Global) PlayerPrefs.SetString("AvaTrack.Hotkey" + kv.Key, kv.Value);
+                PlayerPrefs.Save();
+                return;
+            }
+            if (id == ExpressionHotkeys.Recenter) Recenter();
+            else if (id == ExpressionHotkeys.ClearExpressions) SetStatus("Expressions cleared", false);
+            Changed?.Invoke();
+        }
+
+        /// <summary>Re-zeroes head and body to the current pose (no countdown).</summary>
+        public void Recenter()
+        {
+            if (_router == null) return;
+            _router.RecenterRequested = true;
+            LogEvent("recenter");
+            SetStatus("Re-centered", false);
+        }
+
+        public bool AutoRezero
+        {
+            get => PlayerPrefs.GetInt("AvaTrack.AutoRezero", 0) == 1;
+            set { PlayerPrefs.SetInt("AvaTrack.AutoRezero", value ? 1 : 0); if (_router != null) _router.AutoRezero = value; }
+        }
+
+        private double _trackingStartedAt;
+
+        /// <summary>Plain-language problems with the running webcam (empty when fine or off).</summary>
+        public List<string> CameraWarnings
+        {
+            get
+            {
+                if (_router == null || _webcam == null || !_webcam.IsRunning) return new List<string>();
+                return CameraDiagnostics.Warnings(_webcam.ActiveDeviceName, _webcam.HasVideo ? _webcam.Brightness : -1f,
+                    _webcam.CameraFps, _webcam.PromisedFps, Time.realtimeSinceStartupAsDouble - _trackingStartedAt);
+            }
+        }
+
+        // ---- VMC receive ----
+        private VmcReceiver _vmc;
+        public bool VmcEnabled
+        {
+            get => PlayerPrefs.GetInt("AvaTrack.Vmc", 1) == 1;
+            set { PlayerPrefs.SetInt("AvaTrack.Vmc", value ? 1 : 0); RestartIfTracking(); }
+        }
+        public int VmcPort
+        {
+            get => PlayerPrefs.GetInt("AvaTrack.VmcPort", VmcReceiver.DefaultPort);
+            set { PlayerPrefs.SetInt("AvaTrack.VmcPort", Mathf.Clamp(value, 1024, 65535)); RestartIfTracking(); }
+        }
+        public string VmcStatus =>
+            !VmcEnabled ? "Off" :
+            _vmc == null ? (IsTracking ? "Only in Auto source" : $"Waiting for tracking to start (port {VmcPort})") :
+            _vmc.Error != null ? _vmc.Error :
+            _vmc.HasFreshFace || _vmc.HasFreshBody ? $"Receiving on port {VmcPort}: " + (_vmc.HasFreshFace ? "face" : "") + (_vmc.HasFreshFace && _vmc.HasFreshBody ? " + " : "") + (_vmc.HasFreshBody ? "body" : "") :
+            $"Listening on port {VmcPort}, nothing received yet";
+
+        private void RestartIfTracking()
+        {
+            if (!IsTracking) return;
+            TrackingSourceMode m = TrackingMode;
+            StopTracking(notify: false);
+            StartTracking(m);
+        }
 
         // ---- Expression capture (per person) ----------------------------------------------------
 

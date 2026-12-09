@@ -447,6 +447,7 @@ namespace AvaTrack.Tracking.MediaPipe
             double now = tsMs * 0.001;
             if (!ShouldRun(Mode, now, _lastDispatchSec, System.Threading.Volatile.Read(ref _lastHandSeenSec), ref _handSkip, out bool runHands)) return;
             _lastDispatchSec = now;
+            if (now - _brightnessAt > 1.0) { _brightnessAt = now; Brightness = CameraDiagnostics.MeanLuma(pixels, w, h); }
             // Packet.CreateImage transfers ownership of each Mediapipe.Image handle,
             // so each task gets its own lightweight wrapper over the same buffer.
             if (_faceLandmarker != null)
@@ -474,6 +475,13 @@ namespace AvaTrack.Tracking.MediaPipe
 
         /// <summary>Frames per second the webcam actually delivers.</summary>
         public float CameraFps { get; private set; }
+
+        /// <summary>Average image brightness 0–1, sampled about once a second (negative until known).</summary>
+        public float Brightness { get; private set; } = -1f;
+        private double _brightnessAt = -10;
+
+        /// <summary>Frame rate the camera promised for the chosen format (0 when unknown, e.g. Unity's fallback).</summary>
+        public int PromisedFps => _native != null ? _native.NominalFps : 0;
 
         /// <summary>True when GPU readback failed and frames are copied on the main thread instead.</summary>
         public bool UsingSyncReadback => !_asyncReadback;
