@@ -10,4 +10,6 @@
     --accent-primary: #2563EB;
     --accent-live: #16A34A;
     --accent-warn: #D97706;
+    --scroll-thumb: rgba(15, 23, 42, 0.18);
+    --scroll-thumb-hover: rgba(15, 23, 42, 0.36);
 }

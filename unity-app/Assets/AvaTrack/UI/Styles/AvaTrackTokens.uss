@@ -906,3 +906,30 @@
 }
 .status-text { white-space: normal; }
 .panel-away-btn { margin-top: 10px; height: 34px; }
+
+/* ---- Scrollbars: thin rounded pill, no track or arrows (DESIGN.md "Scrollbar") ---- */
+.studio-root .unity-scroller__low-button,
+.studio-root .unity-scroller__high-button { display: none; }
+.studio-root .unity-scroller {
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+}
+.studio-root .unity-scroller--vertical { width: 10px; min-width: 10px; }
+.studio-root .unity-scroller--horizontal { height: 10px; min-height: 10px; }
+.studio-root .unity-scroller .unity-base-slider__tracker {
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+}
+.studio-root .unity-scroller--vertical .unity-base-slider__drag-container { margin: 2px 2px; }
+.studio-root .unity-scroller--vertical .unity-scroller__slider { margin: 0; width: 10px; }
+.studio-root .unity-scroller--horizontal .unity-scroller__slider { margin: 0; height: 10px; }
+.studio-root .unity-scroller .unity-base-slider__dragger {
+    background-color: var(--scroll-thumb);
+    border-width: 0;
+    border-radius: 3px;
+}
+.studio-root .unity-scroller--vertical .unity-base-slider__dragger { width: 6px; left: 2px; margin: 0; }
+.studio-root .unity-scroller--horizontal .unity-base-slider__dragger { height: 6px; top: 2px; margin: 0; }
+.studio-root .unity-scroller .unity-base-slider__dragger:hover,
+.studio-root .unity-scroller .unity-base-slider__dragger:active { background-color: var(--scroll-thumb-hover); }
+.studio-root .unity-scroller .unity-base-slider__dragger-border { display: none; }
