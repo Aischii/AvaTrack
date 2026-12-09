@@ -9,6 +9,7 @@ using AvaTrack.Core.Outputs;
 using AvaTrack.Core.Tracking;
 using AvaTrack.Outputs;
 using AvaTrack.Core.Avatars;
+using AvaTrack.Avatars;
 using AvaTrack.Editor.StartMenu;
 using AvaTrack.UI.StartMenu;
 using AvaTrack.UI.Studio;
@@ -533,7 +534,11 @@ namespace AvaTrack.Editor
             frame.LeftHand.Weight = 1f;
             frame.LeftHand.WristRotation = Quaternion.LookRotation(Vector3.up, Vector3.back);
             for (int i = 0; i < 15; i++) frame.LeftHand.FingerRotations[i] = Quaternion.identity;
-            avatar.ApplyUpperBody(frame);
+            // Through the host, the way the studio delivers frames every LateUpdate.
+            Quaternion handBefore = hand.localRotation;
+            session.Host.ApplyBodyFrame(frame);
+            typeof(AvaTrackAvatarHost).GetMethod("LateUpdate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Invoke(session.Host, null);
 
             float upperOff = Vector3.Angle(Local(lower.position - upper.position), Vector3.down);
             float lowerOff = Vector3.Angle(Local(hand.position - lower.position), Vector3.forward);
@@ -546,6 +551,7 @@ namespace AvaTrack.Editor
                 Check(handOff < 5f && fingerOff < 8f,
                     $"hand and fingers aim along tracked directions (hand {handOff:F1}, finger {fingerOff:F1} deg off)");
             }
+            Check(Quaternion.Angle(handBefore, hand.localRotation) > 5f, "tracked hands reach the avatar through the host (wrist turns)");
             avatar.ResetToDefaultPose();
         }
 

@@ -162,9 +162,28 @@ namespace AvaTrack.Avatars
             _pendingBody.RightShoulderRotation = frame.RightShoulderRotation;
             _pendingBody.RightUpperArmRotation = frame.RightUpperArmRotation;
             _pendingBody.RightLowerArmRotation = frame.RightLowerArmRotation;
+            _pendingBody.LeftArmVisibility = frame.LeftArmVisibility;
+            _pendingBody.RightArmVisibility = frame.RightArmVisibility;
+            _pendingBody.RootPositionOffset = frame.RootPositionOffset;
+            CopyHand(frame.LeftHand, _pendingBody.LeftHand);
+            CopyHand(frame.RightHand, _pendingBody.RightHand);
             _pendingBody.Confidence = frame.Confidence;
             _pendingBody.IsValid = frame.IsValid;
             _hasBodyFrame = true;
+        }
+
+        private static void CopyHand(HandPoseFrame src, HandPoseFrame dst)
+        {
+            dst.IsTracked = src.IsTracked;
+            dst.Confidence = src.Confidence;
+            dst.Weight = src.Weight;
+            dst.TimestampSeconds = src.TimestampSeconds;
+            dst.WristRotation = src.WristRotation;
+            dst.WristPosition = src.WristPosition;
+            dst.HasArm = src.HasArm;
+            dst.ArmUpper = src.ArmUpper;
+            dst.ArmLower = src.ArmLower;
+            Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);
         }
 
         public void SetExpression(string expressionId, float weight, bool active)
