@@ -149,13 +149,33 @@ namespace AvaTrack.UI.Studio
 
         public bool OverlayOn => OverlayToggle.value;
 
+        /// <summary>True when the preview sits inside the side panel instead of floating.</summary>
+        public bool IsDocked { get; private set; }
+
+        /// <summary>Puts the preview inside <paramref name="host"/> (the side panel): no dragging or resizing.</summary>
+        public void Dock(VisualElement host)
+        {
+            IsDocked = true;
+            Root.RemoveFromHierarchy();
+            host.Add(Root);
+            Root.AddToClassList("is-docked");
+            Root.style.position = Position.Relative;
+            Root.style.left = Root.style.top = StyleKeyword.Auto;
+            Root.style.width = StyleKeyword.Auto;
+            Root.style.height = StyleKeyword.Auto;
+            Root.Q("camera-preview-resize").style.display = DisplayStyle.None;
+        }
+
         public void Open()
         {
             if (IsOpen) return;
             IsOpen = true;
             Root.style.display = DisplayStyle.Flex;
-            Root.BringToFront();
-            ApplyRect(ClampRect(CurrentRect));
+            if (!IsDocked)
+            {
+                Root.BringToFront();
+                ApplyRect(ClampRect(CurrentRect));
+            }
             if (_session != null)
             {
                 _session.OverlayEnabled = OverlayOn;
@@ -361,7 +381,7 @@ namespace AvaTrack.UI.Studio
 
         private void MovePointer(PointerMoveEvent e)
         {
-            if (!_dragging && !_resizing) return;
+            if ((!_dragging && !_resizing) || IsDocked) return;
             Vector2 delta = (Vector2)e.position - _pointerStart;
             Rect r = _rectStart;
             if (_dragging) r.position += delta;

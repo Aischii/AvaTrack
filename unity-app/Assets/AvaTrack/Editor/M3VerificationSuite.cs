@@ -33,19 +33,22 @@ namespace AvaTrack.Editor
         private static readonly string[] RequiredElements =
         {
             "studio-root", "viewport-input", "empty-state", "empty-open-btn", "recent-list",
-            "checklist", "checklist-pill", "checklist-pill-text", "checklist-card", "checklist-collapse-btn",
-            "step-avatar", "step-avatar-btn", "step-tracking", "step-tracking-btn", "step-output", "step-output-btn",
+            "side-panel", "panel-collapse-btn", "panel-expand-btn", "panel-preview", "show-preview-toggle", "panel-away-btn",
+            "checklist", "step-avatar", "step-avatar-btn", "step-tracking", "step-tracking-btn",
+            "step-calibration", "step-calibration-btn", "step-output", "step-output-btn",
+            "tab-setup", "tab-body", "tab-face", "tab-output", "tab-status",
+            "page-setup", "page-body", "page-face", "page-output", "page-status", "status-detail",
             "toast-stack",
-            "card-avatar", "avatar-open-btn", "avatar-tier", "reset-view-btn",
-            "card-tracking", "tracking-source", "tracking-start-btn", "calibrate-btn", "motion-style", "responsiveness", "mirror-toggle",
-            "card-output", "spout-btn", "png-btn", "output-resolution", "output-background",
-            "card-settings", "mode-simple-btn", "mode-advanced-btn", "theme-dark-btn", "theme-light-btn", "autohide-toggle", "shortcut-list",
-            "bottom-bar", "rail-avatar", "rail-tracking", "rail-output", "rail-settings",
+            "avatar-open-btn", "avatar-tier", "reset-view-btn", "wizard-btn", "face-strength",
+            "tracking-source", "tracking-start-btn", "calibrate-btn", "motion-style", "responsiveness", "mirror-toggle",
+            "spout-btn", "png-btn", "output-resolution", "output-background",
+            "mode-simple-btn", "mode-advanced-btn", "theme-dark-btn", "theme-light-btn", "autohide-toggle", "shortcut-list",
+            "bottom-bar",
             "live-calibrate", "live-away", "live-photo", "live-golive", "live-hide",
             "start-menu", "menu-folder-btn", "menu-avatar-btn", "menu-last-btn", "menu-last-hint",
             "menu-library", "menu-library-title", "menu-library-list", "menu-back-btn", "back-to-menu-btn",
             "record-still-btn", "record-moving-btn", "debug-log-toggle", "debug-log-status",
-            "camera-settings", "camera-device", "camera-resolution", "preview-btn",
+            "camera-settings", "camera-device", "camera-resolution",
         };
 
         private static readonly string[] IconNames =
@@ -152,15 +155,16 @@ namespace AvaTrack.Editor
             Check(tree.Query<Button>(className: "icon-btn").ToList().All(bn => !string.IsNullOrEmpty(bn.tooltip)),
                 "every icon button has a tooltip");
 
-            // Cards: one at a time, rail toggles, Esc/close.
+            // Side panel: one tab page at a time, old card names map to tabs, collapse / expand.
+            controller.SelectTab("face");
+            Check(controller.SelectedTab == "face" && root.Q("tab-face").ClassListContains("is-selected")
+                  && root.Q("page-face").style.display != DisplayStyle.None && root.Q("page-setup").style.display == DisplayStyle.None,
+                "a tab shows only its own page");
+            controller.SetPanelCollapsed(true);
+            Check(controller.IsPanelCollapsed, "the side panel collapses");
             controller.OpenCard("tracking");
-            Check(controller.OpenCardId == "tracking" && root.Q("card-tracking").ClassListContains("is-open")
-                  && root.Q("rail-tracking").ClassListContains("is-active"), "rail opens its card");
-            controller.OpenCard("output");
-            Check(!root.Q("card-tracking").ClassListContains("is-open") && root.Q("card-output").ClassListContains("is-open")
-                  && !root.Q("rail-tracking").ClassListContains("is-active"), "only one card open at a time");
-            controller.ToggleCard("output");
-            Check(controller.OpenCardId == null && !root.Q("card-output").ClassListContains("is-open"), "clicking the open card's icon closes it");
+            Check(!controller.IsPanelCollapsed && controller.SelectedTab == "setup", "opening the old Tracking card shows the panel on Setup");
+            Check(root.Query<Label>(className: "option-help").ToList().Count >= 12, "options carry a one-line explanation");
 
             controller.SetAdvanced(true);
             Check(controller.IsAdvanced && root.Q("mode-advanced-btn").ClassListContains("is-selected"), "Advanced mode from Settings");
@@ -188,8 +192,8 @@ namespace AvaTrack.Editor
             Check(controller.ToastCount == StudioUIController.MaxToasts, "toast stack capped");
             root.Q("toast-stack").Clear();
 
-            Check(controller.IsChecklistExpanded && ((TextElement)root.Q("checklist-pill-text")).text == "Setup 0/3",
-                "checklist open on first launch, 0/3");
+            Check(controller.CompletedSteps == 0 && ((TextElement)root.Q("step-calibration-detail")).text == "Required",
+                "no steps done on first launch; calibration shows Required");
             Check(root.Q("empty-state").style.display != DisplayStyle.None, "empty state before an avatar is loaded");
             Check(root.Q<DropdownField>("tracking-source").choices.Count == 3
                   && root.Q<DropdownField>("output-resolution").choices.Count == 4
@@ -237,7 +241,7 @@ namespace AvaTrack.Editor
             Check(!string.IsNullOrEmpty(session.FaceTierLabel) && root.Q("empty-state").style.display == DisplayStyle.None
                   && ((TextElement)root.Q("avatar-open-btn")).text == "Change avatar"
                   && root.Q("step-avatar").ClassListContains("is-done")
-                  && ((TextElement)root.Q("checklist-pill-text")).text == "Setup 1/3",
+                  && controller.CompletedSteps == 1,
                 $"checklist step 1 done, tier badge '{session.FaceTierLabel}'");
 
             // Auto-hide: idle only with an avatar, no open card, after the timeout.
@@ -247,10 +251,6 @@ namespace AvaTrack.Editor
             Check(controller.IsIdle, "chrome fades after idle timeout");
             controller.UpdateIdle(t0 + StudioUIController.IdleSeconds + 0.2f, true);
             Check(!controller.IsIdle, "activity brings chrome back");
-            controller.OpenCard("avatar");
-            controller.UpdateIdle(t0 + 100f, false);
-            Check(!controller.IsIdle, "no fade while a card is open");
-            controller.CloseCards();
             controller.SetAutoHide(false);
             controller.UpdateIdle(t0 + 200f, false);
             Check(!controller.IsIdle, "auto-hide can be turned off");
@@ -330,11 +330,7 @@ namespace AvaTrack.Editor
             controller.Refresh();
             Check(root.Q("step-output").ClassListContains("is-done") && ((TextElement)root.Q("spout-btn")).text == "Stop OBS output"
                   && root.Q("live-golive").ClassListContains("is-live"),
-                "step 3 and the Go Live icon show live output");
-            Check(!controller.IsChecklistExpanded, "checklist collapses to the pill once live");
-            controller.SetChecklistExpanded(true);
-            Check(controller.IsChecklistExpanded, "pill reopens the checklist");
-            controller.SetChecklistExpanded(null);
+                "step 4 and the Go Live icon show live output");
             session.SetSpout(false);
             Check(!session.IsSpoutActive, "Spout2 stops");
 
@@ -648,11 +644,11 @@ namespace AvaTrack.Editor
 
             // Preview window: built into the UI panel (not a scene camera), closed by default, overlay toggle.
             CameraPreviewWindow preview = controller.Preview;
-            Check(preview != null && preview.Root.parent == root && !preview.IsOpen
+            Check(preview != null && preview.IsDocked && preview.Root.parent == root.Q("panel-preview") && !preview.IsOpen
                   && preview.Root.style.display == DisplayStyle.None
                   && root.Q("camera-preview-video") != null && root.Q<Toggle>("camera-preview-overlay") != null
                   && root.Q("camera-preview-resize") != null,
-                "camera preview window exists in the UI panel, closed by default, with overlay toggle and resize grip");
+                "camera preview is docked at the top of the side panel, closed by default, with an overlay toggle");
             Check(session.Webcam == null || !session.PreviewOpen, "preview does not hold the camera while closed");
 
             // Overlay geometry: letterboxing and MediaPipe → panel mapping (mirror + bottom-up buffer).

@@ -93,7 +93,6 @@ namespace AvaTrack.UI.StartMenu
         {
             if (_root == null) return;
 
-            _studio?.CloseCards();
             _studio?.SetZen(false);
             _root.AddToClassList("is-menu");
             _menu?.EnableInClassList("can-return", canReturn && _session != null && _session.HasAvatar);
