@@ -12,53 +12,53 @@ Existing dual-app workflows (*Avatar MoCap* + *VRC Avatar Viewer*) overwhelm new
 
 ## 2. Screen & State Wireframes
 
+Layout reference: VTube Studio's model-first screen. The avatar fills the whole window and every piece of chrome floats over it; there are no docked panels and no top bar.
+
 ### 2.1 Empty / First-Launch State
 
 ```text
 +------------------------------------------------------------------------------+
-| [AvaTrack]  Mode: [Simple v]  [Dark/Light]   Status: Ready      [? Guide] [_][X]|
-+--------------------+---------------------------------------------------------+
-| SETUP CHECKLIST    |                                                         |
-|                    |                                                         |
-| [1] Load Avatar    |                      ( \ _ / )                          |
-|   No avatar loaded |                      (  ^.^  )                          |
-|   [Select Avatar]  |                     /         \                         |
-|                    |            Drop .vrm or .avatrack file here             |
-| [2] Tracking       |          [ Open Avatar File ]   [ Recent (3) ]          |
-|   Waiting...       |                                                         |
-|   [Start Camera]   |                                                         |
-|                    |                                                         |
-| [3] Output         |                                                         |
-|   Spout2: Off      |                                                         |
-|   [Send to OBS]    |                                                         |
-+--------------------+---------------------------------------------------------+
+| +-----------------+                                                          |
+| | Get set up    x |                                                          |
+| | (1) Load avatar |              +---------------------------+               |
+| |     [Open file] |              |     Load your avatar      |               |
+| | (2) Tracking    |              |     .vrm or .avatrack     |               |
+| |   [Start camera]|              |    [ Open Avatar File ]   |               |
+| | (3) Send to OBS |              |  RECENT  Hana.avatrack    |               |
+| |       [Go live] |              +---------------------------+               |
+| +-----------------+                                                          |
+|                                                                              |
+|          ( Avatar )( Tracking )( Output )( Settings ) | ( Calib )( Away )     |
+|                                                  ( Photo )( Go live )( Hide ) |
++------------------------------------------------------------------------------+
 ```
 
 ### 2.2 Main Studio Workspace (Active Tracking)
 
 ```text
 +------------------------------------------------------------------------------+
-| [AvaTrack]  Avatar: Hana.avatrack  |  Mode: [Simple | Advanced]  [Theme] [X] |
-+---------------------+-----------------------------------+--------------------+
-| << SETUP SIDEBAR    |         LIVE 3D VIEWPORT          | INSPECTOR DRAWER >>|
-|                     |                                   | [Face][Body][Out]  |
-| [v] 1. Avatar       |                                   |                    |
-|   Hana_Winter       |            [3D Avatar]            | Face Source:       |
-|   Detected:         |                                   |  (o) Hybrid        |
-|   Perfect Sync (52) |                                   |  ( ) Webcam        |
-|   [Change]          |                                   |  ( ) iPhone        |
-|                     |                                   |                    |
-| [v] 2. Tracking     |                                   | Motion Style:      |
-|   Hybrid (iPhone +  |                                   |  [Normal|Dynamic|  |
-|   Webcam Body/Hands)|                                   |   Flat|Custom]     |
-|   [Calibrate 1-Click]                                   |                    |
-|   [Away Mode]       |  +-----------------------------+  | Responsiveness:    |
-|                     |  | [Camera] [Calib] [Express]  |  |  [Realtime|Snappy| |
-| [ ] 3. Output       |  | [Photo]  [OBS]   [Settings] |  |   Smooth|Slow]     |
-|   [x] Spout2 (OBS)  |  +-----------------------------+  |                    |
-|   [ ] Virtual Cam   |      Floating Quick Dock          | [Open Range Sliders]|
-+---------------------+-----------------------------------+--------------------+
+| [* Setup 2/3]                                         [ Loaded Hana      ]   |
+|                                                       [ ! Error ...    x ]   |
+|                                                                              |
+|                             ( 3D avatar fills                                |
+|                               the whole window )                             |
+|                    +----------------------+                                  |
+|                    | Tracking           x |   one card at a time,            |
+|                    | SOURCE  [Webcam   v] |   opens above its icon           |
+|                    | [Start camera][Calib]|                                  |
+|                    | MOTION  [Normal   v] |                                  |
+|                    +----------------------+                                  |
+|        ( A )( T*)( O )( S )  |  ( Calib )( Away )( Photo )( Live )( Hide )   |
++------------------------------------------------------------------------------+
 ```
+
+- **Bottom bar** (centre): setup icons open cards (**Avatar**, **Tracking**, **Output**, **Settings**); after the divider are live actions (**Calibrate**, **Away**, **Photo**, **Go live**, **Hide UI**). Every icon has a tooltip. Icons are SVG line icons tinted by the theme.
+- **Cards**: opaque, rounded, one open at a time; clicking the icon again, the ×, `Esc` or the viewport closes them.
+- **Checklist** (top-left): open on first launch, collapses to a `Setup n/3` pill once output is live; the pill reopens it.
+- **Toasts** (top-right): status messages. Info toasts replace each other and fade after 3.5 s; errors stay until dismissed.
+- **Settings card**: Simple/Advanced, Dark/Light, "Hide controls when idle", shortcut list.
+- **Auto-hide**: with an avatar loaded and no card open, chrome fades after 4 s without input; any input brings it back. `F9` hides everything.
+- **Viewport**: left-drag pans, scroll zooms, right-drag orbits, double-click resets to auto-framing. Outputs render from this camera, so the view is also the OBS/PNG framing. A moved view is saved per avatar (`camera.isCustom` in the avatar profile) and restored on load.
 
 ### 2.3 Expression Radial Wheel & Hand Gesture Strip (`Tab` or Dock Button)
 
@@ -100,6 +100,20 @@ Two USS theme sheets swap cleanly at runtime via root class `.theme-dark` (defau
 | Token | Dark Studio (Default) | Light Workspace |
 | :--- | :--- | :--- |
 | `--bg-viewport` | `#12151C` | `#E7EBF2` |
+| `--bg-surface` (cards, bar, toasts — opaque) | `#1A1F2B` | `#FFFFFF` |
+| `--bg-hover` (fields, hover, secondary buttons) | `#262D3D` | `#EEF1F6` |
+| `--border-subtle` | `rgba(255, 255, 255, 0.08)` | `rgba(15, 23, 42, 0.08)` |
+| `--border-strong` (surface outlines) | `rgba(255, 255, 255, 0.14)` | `rgba(15, 23, 42, 0.16)` |
+| `--text-primary` | `#F1F5F9` | `#0F172A` |
+| `--text-muted` | `#94A3B8` | `#64748B` |
+| `--accent-primary` | `#3B82F6` (Studio Blue) | `#2563EB` |
+| `--accent-live` | `#22C55E` (Live Green) | `#16A34A` |
+| `--accent-warn` | `#F59E0B` | `#D97706` |
+
+Surfaces are fully opaque: translucent panels let the avatar smear through them, and UI Toolkit has no backdrop blur.
+
+--- | :--- | :--- |
+| `--bg-viewport` | `#12151C` | `#E7EBF2` |
 | `--bg-panel` | `rgba(24, 28, 38, 0.92)` | `rgba(255, 255, 255, 0.94)` |
 | `--bg-card` | `#1F2533` | `#F4F6FA` |
 | `--border-subtle` | `rgba(255, 255, 255, 0.08)` | `rgba(15, 23, 42, 0.10)` |
@@ -117,7 +131,10 @@ Two USS theme sheets swap cleanly at runtime via root class `.theme-dark` (defau
 | :--- | :--- |
 | `Space` | Toggle **Away Mode** (blends smoothly to idle pose) |
 | `Ctrl + K` | Trigger **1-Click Quick Recenter / Calibrate** |
-| `Tab` | Open / Close **Expression Radial Wheel** |
+| `Tab` | Open / Close **Expression Radial Wheel** (planned) |
+| `Esc` | Close the open card |
+| `Ctrl + O` | Open avatar file |
+| Double-click viewport | Reset view to auto-framing |
 | `F9` | Toggle **UI Hide / Zen Mode** |
 | `Alt + O` | Toggle **Overlay Click-Through** (when in Desktop Overlay mode) |
 | `Ctrl + S` | Save current **Camera View** & **Avatar Profile** |

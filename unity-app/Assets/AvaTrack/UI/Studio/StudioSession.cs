@@ -42,9 +42,28 @@ namespace AvaTrack.UI.Studio
         private MotionStylePreset _motionStyle = MotionStylePreset.Normal;
         private ResponsivenessPreset _responsiveness = ResponsivenessPreset.Snappy;
         private bool _away;
+        private StudioCameraController _cameraController;
+        private float _viewSaveAt = -1f;
 
         /// <summary>Raised whenever anything the UI shows has changed.</summary>
         public event Action Changed;
+
+        /// <summary>Raised for each new status message (shown as a toast). The bool is true for errors.</summary>
+        public event Action<string, bool> StatusRaised;
+
+        /// <summary>Viewport orbit camera (pan / zoom / orbit). Outputs follow it.</summary>
+        public StudioCameraController CameraController
+        {
+            get
+            {
+                if (_cameraController == null && _viewportCamera != null)
+                {
+                    _cameraController = new StudioCameraController(_viewportCamera);
+                    _cameraController.ViewChanged += OnViewChanged;
+                }
+                return _cameraController;
+            }
+        }
 
         public Camera ViewportCamera => _viewportCamera;
         public CaptureRig CaptureRig => _captureRig;
@@ -126,7 +145,11 @@ namespace AvaTrack.UI.Studio
                 await _host.LoadAsync(path);
                 AvatarPath = path;
                 RememberRecent(path);
-                FrameAvatar();
+                if (CameraController == null || !CameraController.TryRestore(_host.Profile?.camera))
+                {
+                    FrameAvatar();
+                }
+                _captureRig?.SyncToFollowCamera();
                 SetStatus($"Loaded {AvatarName}", false);
                 return true;
             }
@@ -142,6 +165,15 @@ namespace AvaTrack.UI.Studio
                 IsLoading = false;
                 Changed?.Invoke();
             }
+        }
+
+        /// <summary>Auto-frames the avatar and forgets any saved custom view (double-click / Reset view).</summary>
+        public void ResetView()
+        {
+            FrameAvatar();
+            SaveView();
+            SetStatus("View reset", false);
+            Changed?.Invoke();
         }
 
         /// <summary>Points the viewport (and therefore every output) at the avatar's head and shoulders.</summary>
@@ -171,11 +203,11 @@ namespace AvaTrack.UI.Studio
                 target = b.center;
             }
 
-            float fov = _viewportCamera.fieldOfView = 28f;
+            const float fov = 28f;
             float distance = frameHeight * 0.5f / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
             Vector3 forward = root.transform.forward;
-            _viewportCamera.transform.position = target + forward * distance;
-            _viewportCamera.transform.rotation = Quaternion.LookRotation(-forward, Vector3.up);
+            CameraController.SetPose(target + forward * distance, Quaternion.LookRotation(-forward, Vector3.up),
+                distance, fov, isCustom: false);
             _captureRig?.SyncToFollowCamera();
         }
 
@@ -403,10 +435,33 @@ namespace AvaTrack.UI.Studio
             }
         }
 
+        // ---- View persistence ---------------------------------------------------------------------
+
+        private void OnViewChanged()
+        {
+            _captureRig?.SyncToFollowCamera();
+            // Debounced: a drag fires many changes; write the profile once it settles.
+            _viewSaveAt = Time.realtimeSinceStartup + 0.5f;
+        }
+
+        /// <summary>Writes the current view into the avatar profile and saves it.</summary>
+        public void SaveView()
+        {
+            _viewSaveAt = -1f;
+            if (!HasAvatar || _host.Profile == null || CameraController == null) return;
+            CameraController.WriteTo(_host.Profile.camera);
+            _host.SaveProfile();
+        }
+
         // ---- Loop ---------------------------------------------------------------------------------
 
         private void Update()
         {
+            if (_viewSaveAt > 0f && Time.realtimeSinceStartup >= _viewSaveAt)
+            {
+                SaveView();
+            }
+
             if (_router == null) return;
 
             bool wasCalibrating = _calibration.IsQuickCalibrating;
@@ -427,6 +482,7 @@ namespace AvaTrack.UI.Studio
 
         private void OnDestroy()
         {
+            if (_viewSaveAt > 0f) SaveView();
             StopTracking(notify: false);
             _spout?.StopOutput();
         }
@@ -435,6 +491,7 @@ namespace AvaTrack.UI.Studio
         {
             StatusMessage = message;
             StatusIsError = isError;
+            StatusRaised?.Invoke(message, isError);
         }
     }
 }

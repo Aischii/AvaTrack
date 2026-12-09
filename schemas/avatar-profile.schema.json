@@ -122,7 +122,9 @@
       "properties": {
         "fieldOfView": { "type": "number", "minimum": 8, "maximum": 75 },
         "position": { "$ref": "#/$defs/vec3" },
-        "eulerAngles": { "$ref": "#/$defs/vec3" }
+        "eulerAngles": { "$ref": "#/$defs/vec3" },
+        "isCustom": { "type": "boolean" },
+        "orbitDistance": { "type": "number", "minimum": 0 }
       }
     },
     "hotkeys": {

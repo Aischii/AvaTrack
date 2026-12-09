@@ -10,26 +10,49 @@ using UnityEngine.UIElements;
 namespace AvaTrack.UI.Studio
 {
     /// <summary>
-    /// Binds <c>MainStudio.uxml</c> to a <see cref="StudioSession"/>: the 3-step checklist, Simple/Advanced
-    /// disclosure, Dark/Light theme, collapsible panels, quick dock and the docs/02 §5 shortcuts.
+    /// Binds <c>MainStudio.uxml</c> to a <see cref="StudioSession"/>. Layout (docs/02 §2): the avatar fills the
+    /// window; a bottom bar holds setup icons (open one card at a time) and live actions; a checklist sits
+    /// top-left and collapses to a pill once live; status appears as toasts top-right; chrome fades when idle.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
     public sealed class StudioUIController : MonoBehaviour
     {
         private const string ThemePref = "AvaTrack.Theme";
         private const string ModePref = "AvaTrack.Mode";
+        private const string AutoHidePref = "AvaTrack.AutoHide";
+
+        public const float IdleSeconds = 4f;
+        public const float ToastSeconds = 3.5f;
+        public const int MaxToasts = 3;
 
         public static readonly Color DarkViewport = new Color32(0x12, 0x15, 0x1C, 0xFF);
         public static readonly Color LightViewport = new Color32(0xE7, 0xEB, 0xF2, 0xFF);
+
+        public static readonly string[] CardIds = { "avatar", "tracking", "output", "settings" };
 
         private static readonly string[] TrackingChoices = { "Webcam", "iPhone (iFacialMocap)", "Hybrid (iPhone + webcam)" };
         private static readonly string[] ResolutionChoices = { "720p", "1080p", "1440p", "4K" };
         private static readonly string[] BackgroundChoices = { "Transparent", "Solid", "Green screen", "Blue screen", "Studio gray" };
 
+        private static readonly (string keys, string action)[] Shortcuts =
+        {
+            ("Space", "Away mode"),
+            ("Ctrl + K", "Calibrate"),
+            ("Ctrl + P", "Save PNG"),
+            ("Ctrl + O", "Open avatar"),
+            ("F9", "Hide / show UI"),
+            ("Esc", "Close card"),
+            ("Double-click", "Reset view"),
+        };
+
         [SerializeField] private StudioSession _session;
 
         private VisualElement _root;
         private float _refreshTimer;
+        private float _lastActivity;
+        private Vector3 _lastMouse;
+        private bool? _checklistOverride;
+        private int _dragButton = -1;
 
         public StudioSession Session
         {
@@ -41,6 +64,11 @@ namespace AvaTrack.UI.Studio
         public bool IsAdvanced => _root != null && _root.ClassListContains("mode-advanced");
         public bool IsLightTheme => _root != null && _root.ClassListContains("theme-light");
         public bool IsZen => _root != null && _root.ClassListContains("is-zen");
+        public bool IsIdle => _root != null && _root.ClassListContains("is-idle");
+        public bool AutoHide { get; private set; } = true;
+        public string OpenCardId { get; private set; }
+        public bool IsChecklistExpanded => _root != null && !_root.Q("checklist").ClassListContains("is-collapsed");
+        public int ToastCount => _root?.Q("toast-stack")?.childCount ?? 0;
 
         private void OnEnable()
         {
@@ -49,46 +77,50 @@ namespace AvaTrack.UI.Studio
 
         private void OnDisable()
         {
-            if (_session != null) _session.Changed -= Refresh;
+            Unsubscribe();
         }
 
         /// <summary>Wires every control. Public so tests can bind a cloned tree without a running panel.</summary>
         public void Bind(VisualElement documentRoot)
         {
+            Unsubscribe();
             _root = documentRoot.Q("studio-root") ?? documentRoot;
 
-            Click("mode-simple-btn", () => SetAdvanced(false));
-            Click("mode-advanced-btn", () => SetAdvanced(true));
-            Click("theme-btn", () => SetLightTheme(!IsLightTheme));
-            Click("sidebar-collapse-btn", () => TogglePanel("setup-sidebar", "sidebar-collapse-btn", "«", "»"));
-            Click("inspector-collapse-btn", () => TogglePanel("inspector-drawer", "inspector-collapse-btn", "»", "«"));
+            // Cards and the setup half of the bar.
+            foreach (string id in CardIds)
+            {
+                string captured = id;
+                Click("rail-" + id, () => ToggleCard(captured));
+                Click($"card-{id}-close", CloseCards);
+            }
 
+            // Live half of the bar.
+            Click("live-calibrate", () => _session.Calibrate());
+            Click("live-away", () => _session.AwayMode = !_session.AwayMode);
+            Click("live-photo", CapturePng);
+            Click("live-golive", () => _session.SetSpout(!_session.IsSpoutActive));
+            Click("live-hide", () => SetZen(true));
+
+            // Checklist.
+            Click("checklist-pill", () => SetChecklistExpanded(true));
+            Click("checklist-collapse-btn", () => SetChecklistExpanded(false));
+            Click("step-avatar-btn", OpenAvatarDialog);
+            Click("step-tracking-btn", ToggleTracking);
+            Click("step-output-btn", () => _session.SetSpout(!_session.IsSpoutActive));
+
+            // Avatar card / empty state.
             Click("avatar-open-btn", OpenAvatarDialog);
             Click("empty-open-btn", OpenAvatarDialog);
+            Click("reset-view-btn", () => _session.ResetView());
 
+            // Tracking card.
             Click("tracking-start-btn", ToggleTracking);
             Click("calibrate-btn", () => _session.Calibrate());
-            Click("dock-calibrate-btn", () => _session.Calibrate());
-            Click("away-btn", () => _session.AwayMode = !_session.AwayMode);
-            Click("dock-away-btn", () => _session.AwayMode = !_session.AwayMode);
-
-            Click("spout-btn", () => _session.SetSpout(!_session.IsSpoutActive));
-            Click("dock-obs-btn", () => _session.SetSpout(!_session.IsSpoutActive));
-            Click("png-btn", CapturePng);
-            Click("dock-png-btn", CapturePng);
-            Click("dock-zen-btn", () => SetZen(true));
-            Click("reframe-btn", () => _session.FrameAvatar());
-
             Dropdown("tracking-source", TrackingChoices, 0, null);
-            Dropdown("output-resolution", ResolutionChoices, (int)OutputResolution.Fhd1080,
-                i => _session.OutputResolution = (OutputResolution)i);
-            Dropdown("output-background", BackgroundChoices, (int)BackgroundMode.Transparent,
-                i => _session.OutputBackground = (BackgroundMode)i);
             Dropdown("motion-style", Enum.GetNames(typeof(MotionStylePreset)).Take(3).ToArray(),
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
-
             var mirror = _root.Q<Toggle>("mirror-toggle");
             if (mirror != null)
             {
@@ -96,23 +128,52 @@ namespace AvaTrack.UI.Studio
                 mirror.RegisterValueChangedCallback(e => _session.MirrorTracking = e.newValue);
             }
 
+            // Output card.
+            Click("spout-btn", () => _session.SetSpout(!_session.IsSpoutActive));
+            Click("png-btn", CapturePng);
+            Dropdown("output-resolution", ResolutionChoices, (int)OutputResolution.Fhd1080,
+                i => _session.OutputResolution = (OutputResolution)i);
+            Dropdown("output-background", BackgroundChoices, (int)BackgroundMode.Transparent,
+                i => _session.OutputBackground = (BackgroundMode)i);
+
+            // Settings card.
+            Click("mode-simple-btn", () => SetAdvanced(false));
+            Click("mode-advanced-btn", () => SetAdvanced(true));
+            Click("theme-dark-btn", () => SetLightTheme(false));
+            Click("theme-light-btn", () => SetLightTheme(true));
+            var autoHide = _root.Q<Toggle>("autohide-toggle");
+            autoHide?.RegisterValueChangedCallback(e => SetAutoHide(e.newValue));
+            BuildShortcutList();
+
+            BindViewport(_root.Q("viewport-input"));
+
             SetLightTheme(PlayerPrefs.GetInt(ThemePref, 0) == 1);
             SetAdvanced(PlayerPrefs.GetInt(ModePref, 0) == 1);
+            SetAutoHide(PlayerPrefs.GetInt(AutoHidePref, 1) == 1);
 
             if (_session != null)
             {
-                _session.Changed -= Refresh;
                 _session.Changed += Refresh;
+                _session.StatusRaised += ShowToast;
             }
 
+            _lastActivity = Time.realtimeSinceStartup;
             Refresh();
+        }
+
+        private void Unsubscribe()
+        {
+            if (_session == null) return;
+            _session.Changed -= Refresh;
+            _session.StatusRaised -= ShowToast;
         }
 
         private void Update()
         {
             HandleShortcuts();
+            UpdateIdle(Time.realtimeSinceStartup, Input.mousePosition != _lastMouse || Input.anyKey);
+            _lastMouse = Input.mousePosition;
 
-            // Cheap periodic refresh for live values (receiving data, calibration progress).
             _refreshTimer -= Time.unscaledDeltaTime;
             if (_refreshTimer <= 0f)
             {
@@ -121,7 +182,115 @@ namespace AvaTrack.UI.Studio
             }
         }
 
-        // ---- Commands ----------------------------------------------------------------------------
+        // ---- Cards -----------------------------------------------------------------------------
+
+        public void ToggleCard(string id)
+        {
+            if (OpenCardId == id) CloseCards();
+            else OpenCard(id);
+        }
+
+        public void OpenCard(string id)
+        {
+            CloseCards();
+            VisualElement card = _root.Q("card-" + id);
+            if (card == null) return;
+
+            card.AddToClassList("is-open");
+            _root.Q("rail-" + id)?.AddToClassList("is-active");
+            OpenCardId = id;
+            PositionCardOverIcon(card, _root.Q("rail-" + id));
+            MarkActivity();
+            Refresh();
+        }
+
+        public void CloseCards()
+        {
+            foreach (string id in CardIds)
+            {
+                _root.Q("card-" + id)?.RemoveFromClassList("is-open");
+                _root.Q("rail-" + id)?.RemoveFromClassList("is-active");
+            }
+            OpenCardId = null;
+        }
+
+        /// <summary>Centres the card over its bar icon, kept inside the window.</summary>
+        private void PositionCardOverIcon(VisualElement card, VisualElement icon)
+        {
+            if (icon == null || float.IsNaN(icon.worldBound.width) || float.IsNaN(_root.layout.width) || _root.layout.width <= 0f)
+            {
+                return; // No layout yet (e.g. batch tests): stays centred via USS.
+            }
+
+            const float cardWidth = 320f;
+            const float margin = 16f;
+            Vector2 iconCentre = _root.WorldToLocal(icon.worldBound.center);
+            float left = Mathf.Clamp(iconCentre.x - cardWidth * 0.5f, margin, _root.layout.width - cardWidth - margin);
+            card.style.translate = new Translate(0, 0);
+            card.style.left = left;
+        }
+
+        // ---- Checklist -------------------------------------------------------------------------
+
+        /// <summary>null = automatic (open until you're live), true/false = the user's choice.</summary>
+        public void SetChecklistExpanded(bool? expanded)
+        {
+            _checklistOverride = expanded;
+            Refresh();
+        }
+
+        public int CompletedSteps =>
+            _session == null ? 0
+                : (_session.HasAvatar ? 1 : 0)
+                  + (_session.IsTracking ? 1 : 0)
+                  + (_session.IsSpoutActive ? 1 : 0);
+
+        // ---- Toasts ----------------------------------------------------------------------------
+
+        public void ShowToast(string message, bool isError)
+        {
+            VisualElement stack = _root?.Q("toast-stack");
+            if (stack == null || string.IsNullOrWhiteSpace(message)) return;
+
+            // Info toasts replace each other ("Loading…" → "Loaded"); errors stay until dismissed.
+            foreach (VisualElement existing in stack.Children().ToList())
+            {
+                if (!existing.ClassListContains("is-error") || existing.Q<Label>()?.text == message)
+                {
+                    stack.Remove(existing);
+                }
+            }
+
+            var toast = new VisualElement();
+            toast.AddToClassList("surface");
+            toast.AddToClassList("toast");
+            toast.EnableInClassList("is-error", isError);
+            var text = new Label(message);
+            text.AddToClassList("toast-text");
+            toast.Add(text);
+
+            if (isError)
+            {
+                var close = new Button(() => toast.RemoveFromHierarchy());
+                close.AddToClassList("close-btn");
+                close.tooltip = "Dismiss";
+                var icon = new VisualElement();
+                icon.AddToClassList("icon");
+                icon.AddToClassList("icon-close");
+                icon.pickingMode = PickingMode.Ignore;
+                close.Add(icon);
+                toast.Add(close);
+            }
+            else
+            {
+                toast.schedule.Execute(() => toast.RemoveFromHierarchy()).StartingIn((long)(ToastSeconds * 1000));
+            }
+
+            stack.Add(toast);
+            while (stack.childCount > MaxToasts) stack.RemoveAt(0);
+        }
+
+        // ---- Mode, theme, zen, auto-hide -----------------------------------------------------
 
         public void SetAdvanced(bool advanced)
         {
@@ -138,8 +307,8 @@ namespace AvaTrack.UI.Studio
             if (_root == null) return;
             _root.EnableInClassList("theme-light", light);
             _root.EnableInClassList("theme-dark", !light);
-            var button = _root.Q<Button>("theme-btn");
-            if (button != null) button.text = light ? "Dark" : "Light";
+            _root.Q("theme-dark-btn")?.EnableInClassList("is-selected", !light);
+            _root.Q("theme-light-btn")?.EnableInClassList("is-selected", light);
             if (_session != null && _session.ViewportCamera != null)
             {
                 _session.ViewportCamera.clearFlags = CameraClearFlags.SolidColor;
@@ -150,18 +319,91 @@ namespace AvaTrack.UI.Studio
 
         public void SetZen(bool zen)
         {
-            _root?.EnableInClassList("is-zen", zen);
+            if (_root == null) return;
+            _root.EnableInClassList("is-zen", zen);
+            if (zen) CloseCards();
         }
 
-        private void TogglePanel(string panel, string button, string openGlyph, string closedGlyph)
+        public void SetAutoHide(bool enabled)
         {
-            VisualElement p = _root.Q(panel);
-            if (p == null) return;
-            bool collapse = !p.ClassListContains("is-collapsed");
-            p.EnableInClassList("is-collapsed", collapse);
-            var b = _root.Q<Button>(button);
-            if (b != null) b.text = collapse ? closedGlyph : openGlyph;
+            AutoHide = enabled;
+            _root?.Q<Toggle>("autohide-toggle")?.SetValueWithoutNotify(enabled);
+            PlayerPrefs.SetInt(AutoHidePref, enabled ? 1 : 0);
+            if (!enabled) _root?.RemoveFromClassList("is-idle");
         }
+
+        public void MarkActivity()
+        {
+            _lastActivity = Time.realtimeSinceStartup;
+            _root?.RemoveFromClassList("is-idle");
+        }
+
+        /// <summary>Fades chrome after <see cref="IdleSeconds"/> without input, unless a card is open.</summary>
+        public void UpdateIdle(float now, bool hadActivity)
+        {
+            if (_root == null) return;
+            if (hadActivity) _lastActivity = now;
+
+            bool idle = AutoHide
+                        && OpenCardId == null
+                        && _session != null && _session.HasAvatar
+                        && now - _lastActivity >= IdleSeconds;
+            _root.EnableInClassList("is-idle", idle);
+        }
+
+        // ---- Viewport mouse ------------------------------------------------------------------
+
+        private void BindViewport(VisualElement surface)
+        {
+            if (surface == null) return;
+
+            surface.RegisterCallback<PointerDownEvent>(e =>
+            {
+                MarkActivity();
+                if (OpenCardId != null)
+                {
+                    CloseCards();
+                }
+
+                if (_session == null || !_session.HasAvatar) return;
+
+                if (e.button == 0 && e.clickCount == 2)
+                {
+                    _session.ResetView();
+                    return;
+                }
+
+                _dragButton = e.button;
+                surface.CapturePointer(e.pointerId);
+            });
+
+            surface.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (_dragButton < 0 || !surface.HasPointerCapture(e.pointerId)) return;
+                StudioCameraController cam = _session.CameraController;
+                if (cam == null) return;
+
+                Vector2 d = e.deltaPosition;
+                if (_dragButton == 1) cam.Orbit(d.x, d.y);
+                else cam.Pan(d.x, -d.y, surface.layout.height);
+            });
+
+            surface.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (surface.HasPointerCapture(e.pointerId)) surface.ReleasePointer(e.pointerId);
+                _dragButton = -1;
+            });
+
+            surface.RegisterCallback<WheelEvent>(e =>
+            {
+                MarkActivity();
+                if (_session == null || !_session.HasAvatar || _session.CameraController == null) return;
+                if (Mathf.Abs(e.delta.y) > 0.001f) _session.CameraController.Zoom(-Mathf.Sign(e.delta.y));
+                e.StopPropagation();
+            });
+        }
+
+        // ---- Commands ----------------------------------------------------------------------------
 
         private void OpenAvatarDialog()
         {
@@ -198,11 +440,11 @@ namespace AvaTrack.UI.Studio
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
 
             if (Input.GetKeyDown(KeyCode.F9)) SetZen(!IsZen);
+            if (Input.GetKeyDown(KeyCode.Escape)) CloseCards();
             if (ctrl && Input.GetKeyDown(KeyCode.K)) _session.Calibrate();
             if (ctrl && Input.GetKeyDown(KeyCode.P)) CapturePng();
             if (ctrl && Input.GetKeyDown(KeyCode.O)) OpenAvatarDialog();
 
-            // Space toggles Away only when no text field has focus.
             if (Input.GetKeyDown(KeyCode.Space) && !(_root?.panel?.focusController?.focusedElement is TextField))
             {
                 _session.AwayMode = !_session.AwayMode;
@@ -216,42 +458,64 @@ namespace AvaTrack.UI.Studio
             if (_root == null || _session == null) return;
 
             bool hasAvatar = _session.HasAvatar;
-            SetText("top-avatar", hasAvatar ? _session.AvatarName : "No avatar");
-            SetText("status-line", _session.StatusMessage);
-            _root.Q("status-line")?.EnableInClassList("is-error", _session.StatusIsError);
+            bool tracking = _session.IsTracking;
+            bool live = _session.IsSpoutActive;
 
-            // Step 1
-            SetText("avatar-detail", _session.IsLoading ? "Loading…"
-                : hasAvatar ? Path.GetFileName(_session.AvatarPath) : "No avatar loaded");
-            SetText("avatar-tier", _session.FaceTierLabel);
-            Show("avatar-tier", hasAvatar);
-            SetText("avatar-open-btn", hasAvatar ? "Change" : "Select Avatar");
-            _root.Q("step-avatar")?.EnableInClassList("is-done", hasAvatar);
-            Show("empty-state", !hasAvatar);
+            Show("empty-state", !hasAvatar && !_session.IsLoading);
             RefreshRecent(hasAvatar);
 
-            // Step 2
-            bool tracking = _session.IsTracking;
-            string trackingText = !tracking ? "Waiting…"
+            // Checklist.
+            int done = CompletedSteps;
+            bool expanded = _checklistOverride ?? !live;
+            _root.Q("checklist")?.EnableInClassList("is-collapsed", !expanded);
+            SetText("checklist-pill-text", done == 3 ? "Live" : $"Setup {done}/3");
+            _root.Q("checklist-pill")?.EnableInClassList("is-complete", done == 3);
+
+            Step("avatar", hasAvatar,
+                _session.IsLoading ? "Loading…" : hasAvatar ? _session.AvatarName : "No avatar loaded",
+                hasAvatar ? "Change" : "Open file");
+            string trackingText = !tracking ? "Camera is off"
                 : _session.IsCalibrating ? $"Calibrating {Mathf.RoundToInt(_session.CalibrationProgress * 100f)}%"
                 : _session.IsReceivingTracking ? "Tracking live"
-                : "Starting — waiting for frames";
+                : "Waiting for frames…";
             if (tracking && _session.AwayMode) trackingText += " · Away";
+            Step("tracking", tracking, trackingText, tracking ? "Stop" : "Start camera");
+            Step("output", live,
+                live ? $"Live · {ResolutionChoices[(int)_session.OutputResolution]}" : "Not streaming",
+                live ? "Stop" : "Go live");
+
+            // Avatar card.
+            SetText("avatar-name", hasAvatar ? _session.AvatarName : "No avatar loaded");
+            SetText("avatar-file", hasAvatar ? Path.GetFileName(_session.AvatarPath) : string.Empty);
+            SetText("avatar-tier", _session.FaceTierLabel);
+            Show("avatar-tier", hasAvatar);
+            SetText("avatar-open-btn", hasAvatar ? "Change avatar" : "Open avatar file");
+            _root.Q("reset-view-btn")?.SetEnabled(hasAvatar);
+
+            // Tracking card.
             SetText("tracking-detail", trackingText);
-            SetText("tracking-start-btn", tracking ? "Stop" : "Start Camera");
+            SetText("tracking-start-btn", tracking ? "Stop" : "Start camera");
             _root.Q("tracking-start-btn")?.EnableInClassList("is-live", tracking);
-            _root.Q("step-tracking")?.EnableInClassList("is-done", tracking && _session.IsReceivingTracking);
             _root.Q("tracking-source")?.SetEnabled(!tracking);
             SetText("iphone-endpoint", $"iFacialMocap: {_session.IPhoneEndpoint}");
-            SetText("away-btn", _session.AwayMode ? "Back" : "Away");
-            SetText("dock-away-btn", _session.AwayMode ? "Back" : "Away");
 
-            // Step 3
-            bool live = _session.IsSpoutActive;
-            SetText("output-detail", live ? $"Spout2: Live · {ResolutionChoices[(int)_session.OutputResolution]}" : "Spout2: Off");
-            SetText("spout-btn", live ? "Stop OBS Output" : "Send to OBS");
+            // Output card.
+            SetText("output-detail", live ? $"Live to OBS · {ResolutionChoices[(int)_session.OutputResolution]}" : "Not streaming");
+            SetText("spout-btn", live ? "Stop OBS output" : "Send to OBS");
             _root.Q("spout-btn")?.EnableInClassList("is-live", live);
-            _root.Q("step-output")?.EnableInClassList("is-done", live);
+
+            // Bar states.
+            _root.Q("live-golive")?.EnableInClassList("is-live", live);
+            _root.Q("live-away")?.EnableInClassList("is-active", _session.AwayMode);
+        }
+
+        private void Step(string id, bool isDone, string detail, string buttonText)
+        {
+            _root.Q("step-" + id)?.EnableInClassList("is-done", isDone);
+            SetText($"step-{id}-badge", isDone ? string.Empty : (Array.IndexOf(new[] { "avatar", "tracking", "output" }, id) + 1).ToString());
+            SetText($"step-{id}-detail", detail);
+            SetText($"step-{id}-btn", buttonText);
+            _root.Q($"step-{id}-btn")?.EnableInClassList("is-live", isDone);
         }
 
         private void RefreshRecent(bool hasAvatar)
@@ -260,9 +524,14 @@ namespace AvaTrack.UI.Studio
             if (list == null || hasAvatar) return;
 
             IReadOnlyList<string> recent = _session.RecentAvatars;
-            if (list.childCount == recent.Count) return;
+            if (list.childCount == recent.Count + (recent.Count > 0 ? 1 : 0)) return;
 
             list.Clear();
+            if (recent.Count == 0) return;
+
+            var heading = new Label("RECENT");
+            heading.AddToClassList("section-label");
+            list.Add(heading);
             foreach (string path in recent)
             {
                 string captured = path;
@@ -271,6 +540,25 @@ namespace AvaTrack.UI.Studio
                 item.AddToClassList("recent-item");
                 item.tooltip = path;
                 list.Add(item);
+            }
+        }
+
+        private void BuildShortcutList()
+        {
+            VisualElement list = _root.Q("shortcut-list");
+            if (list == null) return;
+            list.Clear();
+            foreach ((string keys, string action) in Shortcuts)
+            {
+                var row = new VisualElement();
+                row.AddToClassList("shortcut-row");
+                var label = new Label(action);
+                label.AddToClassList("muted");
+                var kbd = new Label(keys);
+                kbd.AddToClassList("kbd");
+                row.Add(label);
+                row.Add(kbd);
+                list.Add(row);
             }
         }
 
@@ -283,6 +571,7 @@ namespace AvaTrack.UI.Studio
             {
                 button.clicked += () =>
                 {
+                    MarkActivity();
                     if (_session != null) action();
                 };
             }

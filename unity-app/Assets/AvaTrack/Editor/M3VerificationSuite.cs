@@ -28,12 +28,21 @@ namespace AvaTrack.Editor
     {
         private static readonly string[] RequiredElements =
         {
-            "studio-root", "top-bar", "status-line", "mode-simple-btn", "mode-advanced-btn", "theme-btn",
-            "setup-sidebar", "sidebar-collapse-btn", "step-avatar", "avatar-open-btn", "avatar-tier",
-            "step-tracking", "tracking-source", "tracking-start-btn", "calibrate-btn", "away-btn",
-            "step-output", "spout-btn", "png-btn", "output-resolution", "output-background",
-            "viewport", "empty-state", "empty-open-btn", "recent-list", "quick-dock",
-            "inspector-drawer", "inspector-collapse-btn", "motion-style", "responsiveness", "mirror-toggle",
+            "studio-root", "viewport-input", "empty-state", "empty-open-btn", "recent-list",
+            "checklist", "checklist-pill", "checklist-pill-text", "checklist-card", "checklist-collapse-btn",
+            "step-avatar", "step-avatar-btn", "step-tracking", "step-tracking-btn", "step-output", "step-output-btn",
+            "toast-stack",
+            "card-avatar", "avatar-open-btn", "avatar-tier", "reset-view-btn",
+            "card-tracking", "tracking-source", "tracking-start-btn", "calibrate-btn", "motion-style", "responsiveness", "mirror-toggle",
+            "card-output", "spout-btn", "png-btn", "output-resolution", "output-background",
+            "card-settings", "mode-simple-btn", "mode-advanced-btn", "theme-dark-btn", "theme-light-btn", "autohide-toggle", "shortcut-list",
+            "bottom-bar", "rail-avatar", "rail-tracking", "rail-output", "rail-settings",
+            "live-calibrate", "live-away", "live-photo", "live-golive", "live-hide",
+        };
+
+        private static readonly string[] IconNames =
+        {
+            "avatar", "tracking", "output", "settings", "calibrate", "away", "photo", "golive", "hide", "close", "check",
         };
 
         private static readonly List<string> Passed = new List<string>();
@@ -120,34 +129,64 @@ namespace AvaTrack.Editor
             controller.Bind(tree);
             VisualElement root = controller.Root;
             Check(root.ClassListContains("theme-dark") && root.ClassListContains("mode-simple"), "defaults to Dark + Simple");
-            Check(tree.Query(className: "advanced-only").ToList().Count >= 3, "advanced-only sections tagged");
+            Check(tree.Query(className: "advanced-only").ToList().Count >= 2, "advanced-only sections tagged");
+            Check(tree.Q("top-bar") == null && tree.Q("setup-sidebar") == null && tree.Q("inspector-drawer") == null,
+                "no top bar or docked side panels (viewport is full-window)");
 
             string tokens = File.ReadAllText("Assets/AvaTrack/UI/Styles/AvaTrackTokens.uss");
-            Check(tokens.Contains(".mode-simple .advanced-only") && tokens.Contains("display: none"),
-                "Simple mode hides advanced-only via USS");
+            Check(tokens.Contains(".mode-simple .advanced-only") && tokens.Contains(".studio-root.is-idle .chrome"),
+                "USS hides advanced-only in Simple and fades chrome when idle");
+
+            // Icons: SVGs must import as vector images so they stay crisp and take the theme tint.
+            string[] badIcons = IconNames.Where(n =>
+                AssetDatabase.LoadAssetAtPath<VectorImage>($"Assets/AvaTrack/UI/Icons/{n}.svg") == null).ToArray();
+            Check(badIcons.Length == 0, $"{IconNames.Length} SVG icons import as VectorImage (failed: {string.Join(", ", badIcons)})");
+            Check(tree.Query<Button>(className: "icon-btn").ToList().All(bn => !string.IsNullOrEmpty(bn.tooltip)),
+                "every icon button has a tooltip");
+
+            // Cards: one at a time, rail toggles, Esc/close.
+            controller.OpenCard("tracking");
+            Check(controller.OpenCardId == "tracking" && root.Q("card-tracking").ClassListContains("is-open")
+                  && root.Q("rail-tracking").ClassListContains("is-active"), "rail opens its card");
+            controller.OpenCard("output");
+            Check(!root.Q("card-tracking").ClassListContains("is-open") && root.Q("card-output").ClassListContains("is-open")
+                  && !root.Q("rail-tracking").ClassListContains("is-active"), "only one card open at a time");
+            controller.ToggleCard("output");
+            Check(controller.OpenCardId == null && !root.Q("card-output").ClassListContains("is-open"), "clicking the open card's icon closes it");
 
             controller.SetAdvanced(true);
-            Check(controller.IsAdvanced && !root.ClassListContains("mode-simple")
-                  && root.Q("mode-advanced-btn").ClassListContains("is-selected"),
-                "Advanced toggle swaps mode classes and segment");
+            Check(controller.IsAdvanced && root.Q("mode-advanced-btn").ClassListContains("is-selected"), "Advanced mode from Settings");
             controller.SetAdvanced(false);
-
             controller.SetLightTheme(true);
-            Check(controller.IsLightTheme && !root.ClassListContains("theme-dark")
+            Check(controller.IsLightTheme && root.Q("theme-light-btn").ClassListContains("is-selected")
                   && session.ViewportCamera.backgroundColor == StudioUIController.LightViewport,
-                "Light theme swaps root class and viewport backdrop");
+                "Light theme swaps root class, segment and viewport backdrop");
             controller.SetLightTheme(false);
-            Check(session.ViewportCamera.backgroundColor == StudioUIController.DarkViewport, "Dark theme restores backdrop");
 
             controller.SetZen(true);
             Check(controller.IsZen, "F9 zen mode hides chrome");
             controller.SetZen(false);
 
-            Check(((TextElement)root.Q("avatar-open-btn")).text == "Select Avatar" && root.Q("empty-state").style.display != DisplayStyle.None,
-                "empty state before an avatar is loaded");
+            // Toasts.
+            controller.ShowToast("Loading…", false);
+            controller.ShowToast("problem", true);
+            Check(controller.ToastCount == 1 && root.Q("toast-stack").Children().Last().ClassListContains("is-error")
+                  && root.Q("toast-stack").Children().Last().Q<Button>() != null,
+                "a new toast replaces the pending info toast; errors carry a dismiss button");
+            for (int i = 0; i < 5; i++) controller.ShowToast("t" + i, false);
+            Check(controller.ToastCount == 2 && root.Q("toast-stack").Children().Last().Q<Label>().text == "t4",
+                "info toasts replace each other; the error stays");
+            for (int i = 0; i < 5; i++) controller.ShowToast("e" + i, true);
+            Check(controller.ToastCount == StudioUIController.MaxToasts, "toast stack capped");
+            root.Q("toast-stack").Clear();
+
+            Check(controller.IsChecklistExpanded && ((TextElement)root.Q("checklist-pill-text")).text == "Setup 0/3",
+                "checklist open on first launch, 0/3");
+            Check(root.Q("empty-state").style.display != DisplayStyle.None, "empty state before an avatar is loaded");
             Check(root.Q<DropdownField>("tracking-source").choices.Count == 3
-                  && root.Q<DropdownField>("output-resolution").choices.Count == 4,
-                "dropdowns populated");
+                  && root.Q<DropdownField>("output-resolution").choices.Count == 4
+                  && root.Q("shortcut-list").childCount >= 6,
+                "dropdowns and shortcut list populated");
 
             // ---- Avatar through the session ----
             string vrm = Path.Combine(Application.streamingAssetsPath, "M2", "uLipSync-VRM1.vrm");
@@ -157,14 +196,67 @@ namespace AvaTrack.Editor
 
             controller.Refresh();
             Check(!string.IsNullOrEmpty(session.FaceTierLabel) && root.Q("empty-state").style.display == DisplayStyle.None
-                  && ((TextElement)root.Q("avatar-open-btn")).text == "Change"
-                  && root.Q("step-avatar").ClassListContains("is-done"),
+                  && ((TextElement)root.Q("avatar-open-btn")).text == "Change avatar"
+                  && root.Q("step-avatar").ClassListContains("is-done")
+                  && ((TextElement)root.Q("checklist-pill-text")).text == "Setup 1/3",
                 $"checklist step 1 done, tier badge '{session.FaceTierLabel}'");
+
+            // Auto-hide: idle only with an avatar, no open card, after the timeout.
+            float t0 = Time.realtimeSinceStartup;
+            controller.UpdateIdle(t0, true);
+            controller.UpdateIdle(t0 + StudioUIController.IdleSeconds + 0.1f, false);
+            Check(controller.IsIdle, "chrome fades after idle timeout");
+            controller.UpdateIdle(t0 + StudioUIController.IdleSeconds + 0.2f, true);
+            Check(!controller.IsIdle, "activity brings chrome back");
+            controller.OpenCard("avatar");
+            controller.UpdateIdle(t0 + 100f, false);
+            Check(!controller.IsIdle, "no fade while a card is open");
+            controller.CloseCards();
+            controller.SetAutoHide(false);
+            controller.UpdateIdle(t0 + 200f, false);
+            Check(!controller.IsIdle, "auto-hide can be turned off");
+            controller.SetAutoHide(true);
             Check(session.RecentAvatars.Contains(vrm), "loaded avatar remembered in Recent");
 
             session.FrameAvatar();
             Vector3 toAvatar = session.Host.Current.RootObject.transform.position - session.ViewportCamera.transform.position;
             Check(Vector3.Dot(toAvatar.normalized, session.ViewportCamera.transform.forward) > 0.5f, "camera framed on avatar");
+
+            // Viewport camera: pan / zoom / orbit, and the view is saved per avatar.
+            StudioCameraController cam = session.CameraController;
+            Vector3 framedPos = cam.Camera.transform.position;
+            float framedDistance = cam.Distance;
+            Check(!cam.IsCustom, "auto-framed view is not custom");
+            cam.Zoom(3f);
+            Check(cam.Distance < framedDistance && cam.IsCustom, "scroll zoom moves closer and marks the view custom");
+            Vector3 pivotBefore = cam.Pivot;
+            cam.Pan(100f, 0f, 1000f);
+            Check((cam.Pivot - pivotBefore).magnitude > 0.001f
+                  && Vector3.Dot(cam.Pivot - pivotBefore, cam.Camera.transform.right) < 0f,
+                "drag pans the view (scene follows the cursor)");
+            float yawBefore = cam.Yaw;
+            cam.Orbit(120f, 0f);
+            Check(Mathf.Abs(Mathf.DeltaAngle(yawBefore, cam.Yaw) - 30f) < 0.01f, "right-drag orbits 0.25 deg per pixel");
+            cam.Orbit(0f, -10000f);
+            Check(cam.Pitch <= StudioCameraController.MaxPitch + 0.001f, "orbit pitch clamped");
+            Check((rig.Camera.transform.position - cam.Camera.transform.position).sqrMagnitude < 1e-6f,
+                "capture camera follows the moved view");
+
+            session.SaveView();
+            Vector3 customPos = cam.Camera.transform.position;
+            string avatarKey = session.Host.Current.AvatarKey;
+            Check(AvaTrack.Core.Profiles.AvatarProfileStore.Load(avatarKey).camera.isCustom, "custom view written to the avatar profile");
+
+            bool reloaded = AwaitSync(session.LoadAvatarAsync(vrm), "Studio avatar reload");
+            Check(reloaded && (session.CameraController.Camera.transform.position - customPos).magnitude < 0.01f
+                  && session.CameraController.IsCustom,
+                "saved view restored when the avatar is loaded again");
+
+            session.ResetView();
+            Check(!session.CameraController.IsCustom
+                  && (session.CameraController.Camera.transform.position - framedPos).magnitude < 0.01f
+                  && !AvaTrack.Core.Profiles.AvatarProfileStore.Load(avatarKey).camera.isCustom,
+                "Reset view returns to auto-framing and clears the saved view");
 
             // ---- PNG export ----
             string dir = Path.Combine(VerificationReportPaths.ReportDirectory, "m3");
@@ -197,8 +289,13 @@ namespace AvaTrack.Editor
             session.SetSpout(true);
             Check(session.IsSpoutActive, "Spout2 starts from the session");
             controller.Refresh();
-            Check(root.Q("step-output").ClassListContains("is-done") && ((TextElement)root.Q("spout-btn")).text == "Stop OBS Output",
-                "checklist step 3 shows live output");
+            Check(root.Q("step-output").ClassListContains("is-done") && ((TextElement)root.Q("spout-btn")).text == "Stop OBS output"
+                  && root.Q("live-golive").ClassListContains("is-live"),
+                "step 3 and the Go Live icon show live output");
+            Check(!controller.IsChecklistExpanded, "checklist collapses to the pill once live");
+            controller.SetChecklistExpanded(true);
+            Check(controller.IsChecklistExpanded, "pill reopens the checklist");
+            controller.SetChecklistExpanded(null);
             session.SetSpout(false);
             Check(!session.IsSpoutActive, "Spout2 stops");
 

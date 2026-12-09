@@ -48,6 +48,12 @@ namespace AvaTrack.Core.Profiles
         public float fieldOfView = 20f;
         public Vector3 position = new Vector3(0f, 1.35f, 2.2f);
         public Vector3 eulerAngles = new Vector3(0f, 180f, 0f);
+
+        /// <summary>True once the user has moved the view; false means auto-frame on load.</summary>
+        public bool isCustom;
+
+        /// <summary>Distance from the camera to its orbit pivot, in metres.</summary>
+        public float orbitDistance = 1.5f;
     }
 
     [Serializable]

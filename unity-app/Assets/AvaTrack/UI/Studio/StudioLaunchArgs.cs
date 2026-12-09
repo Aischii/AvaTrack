@@ -7,7 +7,8 @@ namespace AvaTrack.UI.Studio
 {
     /// <summary>
     /// Command-line hooks for the player, used for scripted checks and for opening an avatar from a shortcut:
-    /// <c>-avatrack-avatar &lt;path&gt;</c>, <c>-avatrack-theme light|dark</c>, <c>-avatrack-advanced</c>,
+    /// <c>-avatrack-avatar &lt;path&gt;</c>, <c>-avatrack-theme light|dark</c>, <c>-avatrack-mode simple|advanced</c>,
+    /// <c>-avatrack-card avatar|tracking|output|settings</c>,
     /// <c>-avatrack-screenshot &lt;png&gt;</c> (captures the window, UI included, then quits).
     /// </summary>
     public sealed class StudioLaunchArgs : MonoBehaviour
@@ -28,6 +29,8 @@ namespace AvaTrack.UI.Studio
             string theme = Value(args, "-avatrack-theme");
             string screenshot = Value(args, "-avatrack-screenshot");
             bool advanced = Array.IndexOf(args, "-avatrack-advanced") >= 0;
+            string mode = Value(args, "-avatrack-mode");
+            string card = Value(args, "-avatrack-card");
 
             yield return null; // let the UI bind
 
@@ -35,12 +38,19 @@ namespace AvaTrack.UI.Studio
             {
                 if (theme != null) _ui.SetLightTheme(string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase));
                 if (advanced) _ui.SetAdvanced(true);
+                if (mode != null) _ui.SetAdvanced(string.Equals(mode, "advanced", StringComparison.OrdinalIgnoreCase));
             }
 
             if (!string.IsNullOrEmpty(avatar) && _session != null)
             {
                 var load = _session.LoadAvatarAsync(avatar);
                 while (!load.IsCompleted) yield return null;
+            }
+
+            if (!string.IsNullOrEmpty(card) && _ui != null)
+            {
+                yield return null; // card positioning needs a laid-out bar
+                _ui.OpenCard(card);
             }
 
             if (string.IsNullOrEmpty(screenshot)) yield break;

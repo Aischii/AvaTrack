@@ -3,110 +3,190 @@
     <Style src="../Styles/AvaTrackDark.uss" />
     <Style src="../Styles/AvaTrackLight.uss" />
 
+    <!-- docs/02 §2: the avatar fills the window; every piece of chrome floats over it. -->
     <ui:VisualElement name="studio-root" class="studio-root theme-dark mode-simple" picking-mode="Ignore">
 
-        <!-- Top bar -->
-        <ui:VisualElement name="top-bar" class="top-bar">
-            <ui:Label text="AvaTrack" class="app-title" />
-            <ui:Label name="top-avatar" text="No avatar" class="top-avatar" />
+        <!-- Pan / zoom / orbit surface, behind everything else. -->
+        <ui:VisualElement name="viewport-input" class="viewport-input" />
+
+        <!-- First launch: nothing loaded yet. -->
+        <ui:VisualElement name="empty-state" class="empty-state" picking-mode="Ignore">
+            <ui:VisualElement class="surface empty-card">
+                <ui:Label text="Load your avatar" class="empty-title" />
+                <ui:Label text=".vrm or .avatrack" class="empty-detail" />
+                <ui:Button name="empty-open-btn" text="Open Avatar File" class="primary" />
+                <ui:VisualElement name="recent-list" class="recent-list" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Setup checklist, top-left. Collapses to a pill once you're live. -->
+        <ui:VisualElement name="checklist" class="checklist chrome" picking-mode="Ignore">
+            <ui:Button name="checklist-pill" class="checklist-pill">
+                <ui:VisualElement class="pill-dot" picking-mode="Ignore" />
+                <ui:Label name="checklist-pill-text" text="Setup 0/3" picking-mode="Ignore" />
+            </ui:Button>
+            <ui:VisualElement name="checklist-card" class="surface checklist-card">
+                <ui:VisualElement class="card-title-row">
+                    <ui:Label text="Get set up" class="card-title" />
+                    <ui:Button name="checklist-collapse-btn" class="close-btn" tooltip="Collapse">
+                        <ui:VisualElement class="icon icon-close" picking-mode="Ignore" />
+                    </ui:Button>
+                </ui:VisualElement>
+
+                <ui:VisualElement name="step-avatar" class="step">
+                    <ui:Label name="step-avatar-badge" text="1" class="step-badge" />
+                    <ui:VisualElement class="step-body">
+                        <ui:Label text="Load your avatar" class="step-title" />
+                        <ui:Label name="step-avatar-detail" text="No avatar loaded" class="step-detail" />
+                        <ui:Button name="step-avatar-btn" text="Open file" class="primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement name="step-tracking" class="step">
+                    <ui:Label name="step-tracking-badge" text="2" class="step-badge" />
+                    <ui:VisualElement class="step-body">
+                        <ui:Label text="Start tracking" class="step-title" />
+                        <ui:Label name="step-tracking-detail" text="Camera is off" class="step-detail" />
+                        <ui:Button name="step-tracking-btn" text="Start camera" class="primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement name="step-output" class="step">
+                    <ui:Label name="step-output-badge" text="3" class="step-badge" />
+                    <ui:VisualElement class="step-body">
+                        <ui:Label text="Send to OBS" class="step-title" />
+                        <ui:Label name="step-output-detail" text="Not streaming" class="step-detail" />
+                        <ui:Button name="step-output-btn" text="Go live" class="primary" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Status toasts, top-right. -->
+        <ui:VisualElement name="toast-stack" class="toast-stack" picking-mode="Ignore" />
+
+        <!-- ================= Cards (one open at a time, above the bottom bar) ================= -->
+
+        <ui:VisualElement name="card-avatar" class="surface card">
+            <ui:VisualElement class="card-title-row">
+                <ui:Label text="Avatar" class="card-title" />
+                <ui:Button name="card-avatar-close" class="close-btn card-close" tooltip="Close (Esc)">
+                    <ui:VisualElement class="icon icon-close" picking-mode="Ignore" />
+                </ui:Button>
+            </ui:VisualElement>
+            <ui:Label name="avatar-name" text="No avatar loaded" class="step-title" />
+            <ui:Label name="avatar-file" text="" class="muted" />
+            <ui:Label name="avatar-tier" text="" class="tier-badge" />
+            <ui:VisualElement class="button-row">
+                <ui:Button name="avatar-open-btn" text="Open avatar file" class="primary" />
+                <ui:Button name="reset-view-btn" text="Reset view" class="secondary" tooltip="Or double-click the viewport" />
+            </ui:VisualElement>
+            <ui:Label text="VIEW" class="section-label" />
+            <ui:Label text="Drag to move · Scroll to zoom · Right-drag to turn · Double-click to reset" class="muted" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="card-tracking" class="surface card">
+            <ui:VisualElement class="card-title-row">
+                <ui:Label text="Tracking" class="card-title" />
+                <ui:Button name="card-tracking-close" class="close-btn card-close" tooltip="Close (Esc)">
+                    <ui:VisualElement class="icon icon-close" picking-mode="Ignore" />
+                </ui:Button>
+            </ui:VisualElement>
+            <ui:Label text="SOURCE" class="section-label" />
+            <ui:DropdownField name="tracking-source" />
+            <ui:Label name="tracking-detail" text="Camera is off" class="muted" />
+            <ui:VisualElement class="button-row">
+                <ui:Button name="tracking-start-btn" text="Start camera" class="primary" />
+                <ui:Button name="calibrate-btn" text="Calibrate" class="secondary" tooltip="Ctrl+K" />
+            </ui:VisualElement>
+            <ui:Label text="MOTION STYLE" class="section-label" />
+            <ui:DropdownField name="motion-style" />
+            <ui:Label text="RESPONSIVENESS" class="section-label" />
+            <ui:DropdownField name="responsiveness" />
+            <ui:VisualElement class="advanced-only">
+                <ui:Label text="ADVANCED" class="section-label" />
+                <ui:Toggle name="mirror-toggle" label="Mirror webcam" />
+                <ui:Label name="iphone-endpoint" text="" class="muted" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="card-output" class="surface card">
+            <ui:VisualElement class="card-title-row">
+                <ui:Label text="Output" class="card-title" />
+                <ui:Button name="card-output-close" class="close-btn card-close" tooltip="Close (Esc)">
+                    <ui:VisualElement class="icon icon-close" picking-mode="Ignore" />
+                </ui:Button>
+            </ui:VisualElement>
+            <ui:Label name="output-detail" text="Not streaming" class="muted" />
+            <ui:VisualElement class="button-row">
+                <ui:Button name="spout-btn" text="Send to OBS" class="primary" />
+                <ui:Button name="png-btn" text="Save PNG" class="secondary" tooltip="Ctrl+P" />
+            </ui:VisualElement>
+            <ui:Label text="In OBS, add a Spout2 source named &quot;AvaTrack&quot;. The background is transparent." class="muted" />
+            <ui:VisualElement class="advanced-only">
+                <ui:Label text="RESOLUTION" class="section-label" />
+                <ui:DropdownField name="output-resolution" />
+                <ui:Label text="BACKGROUND" class="section-label" />
+                <ui:DropdownField name="output-background" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="card-settings" class="surface card">
+            <ui:VisualElement class="card-title-row">
+                <ui:Label text="Settings" class="card-title" />
+                <ui:Button name="card-settings-close" class="close-btn card-close" tooltip="Close (Esc)">
+                    <ui:VisualElement class="icon icon-close" picking-mode="Ignore" />
+                </ui:Button>
+            </ui:VisualElement>
+            <ui:Label text="MODE" class="section-label" />
             <ui:VisualElement class="segmented">
                 <ui:Button name="mode-simple-btn" text="Simple" class="seg is-selected" />
                 <ui:Button name="mode-advanced-btn" text="Advanced" class="seg" />
             </ui:VisualElement>
-            <ui:Button name="theme-btn" text="Light" class="secondary" />
-            <ui:VisualElement class="spacer" picking-mode="Ignore" />
-            <ui:Label name="status-line" text="Ready" class="status-line" />
+            <ui:Label text="THEME" class="section-label" />
+            <ui:VisualElement class="segmented">
+                <ui:Button name="theme-dark-btn" text="Dark" class="seg is-selected" />
+                <ui:Button name="theme-light-btn" text="Light" class="seg" />
+            </ui:VisualElement>
+            <ui:Label text="INTERFACE" class="section-label" />
+            <ui:Toggle name="autohide-toggle" label="Hide controls when idle" value="true" />
+            <ui:Label text="SHORTCUTS" class="section-label" />
+            <ui:VisualElement name="shortcut-list" />
         </ui:VisualElement>
 
-        <ui:VisualElement name="body" class="body" picking-mode="Ignore">
+        <!-- ================= Bottom bar: setup | live ================= -->
+        <ui:VisualElement name="bottom-bar" class="bottom-bar chrome" picking-mode="Ignore">
+            <ui:VisualElement class="surface bar">
+                <ui:Button name="rail-avatar" class="icon-btn rail-btn" tooltip="Avatar">
+                    <ui:VisualElement class="icon icon-avatar" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="rail-tracking" class="icon-btn rail-btn" tooltip="Tracking">
+                    <ui:VisualElement class="icon icon-tracking" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="rail-output" class="icon-btn rail-btn" tooltip="Output">
+                    <ui:VisualElement class="icon icon-output" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="rail-settings" class="icon-btn rail-btn" tooltip="Settings">
+                    <ui:VisualElement class="icon icon-settings" picking-mode="Ignore" />
+                </ui:Button>
 
-            <!-- Setup checklist -->
-            <ui:VisualElement name="setup-sidebar" class="panel sidebar">
-                <ui:VisualElement class="panel-header">
-                    <ui:Label text="SETUP" class="panel-title panel-content" />
-                    <ui:Button name="sidebar-collapse-btn" text="«" class="secondary icon-button" />
-                </ui:VisualElement>
+                <ui:VisualElement class="bar-divider" picking-mode="Ignore" />
 
-                <ui:ScrollView class="panel-content">
-                    <ui:VisualElement name="step-avatar" class="step">
-                        <ui:VisualElement class="step-header">
-                            <ui:Label text="1" class="step-badge" />
-                            <ui:Label text="Load Avatar" class="step-title" />
-                        </ui:VisualElement>
-                        <ui:Label name="avatar-detail" text="No avatar loaded" class="step-detail" />
-                        <ui:Label name="avatar-tier" text="" class="tier-badge" />
-                        <ui:Button name="avatar-open-btn" text="Select Avatar" class="primary" />
-                    </ui:VisualElement>
-
-                    <ui:VisualElement name="step-tracking" class="step">
-                        <ui:VisualElement class="step-header">
-                            <ui:Label text="2" class="step-badge" />
-                            <ui:Label text="Tracking" class="step-title" />
-                        </ui:VisualElement>
-                        <ui:Label name="tracking-detail" text="Waiting…" class="step-detail" />
-                        <ui:DropdownField name="tracking-source" label="" />
-                        <ui:VisualElement class="button-row">
-                            <ui:Button name="tracking-start-btn" text="Start Camera" class="primary" />
-                            <ui:Button name="calibrate-btn" text="Calibrate" class="secondary" />
-                            <ui:Button name="away-btn" text="Away" class="secondary" />
-                        </ui:VisualElement>
-                        <ui:Label name="iphone-endpoint" text="" class="step-detail advanced-only" />
-                    </ui:VisualElement>
-
-                    <ui:VisualElement name="step-output" class="step">
-                        <ui:VisualElement class="step-header">
-                            <ui:Label text="3" class="step-badge" />
-                            <ui:Label text="Output" class="step-title" />
-                        </ui:VisualElement>
-                        <ui:Label name="output-detail" text="Spout2: Off" class="step-detail" />
-                        <ui:VisualElement class="button-row">
-                            <ui:Button name="spout-btn" text="Send to OBS" class="primary" />
-                            <ui:Button name="png-btn" text="Save PNG" class="secondary" />
-                        </ui:VisualElement>
-                        <ui:VisualElement class="advanced-only">
-                            <ui:Label text="Resolution" class="field-label" />
-                            <ui:DropdownField name="output-resolution" />
-                            <ui:Label text="Background" class="field-label" />
-                            <ui:DropdownField name="output-background" />
-                        </ui:VisualElement>
-                    </ui:VisualElement>
-                </ui:ScrollView>
-            </ui:VisualElement>
-
-            <!-- Viewport: the 3D scene shows through (picking ignored) -->
-            <ui:VisualElement name="viewport" class="viewport" picking-mode="Ignore">
-                <ui:VisualElement name="empty-state" class="empty-state">
-                    <ui:Label text="Load your avatar" class="empty-title" />
-                    <ui:Label text=".vrm or .avatrack" class="empty-detail" />
-                    <ui:Button name="empty-open-btn" text="Open Avatar File" class="primary" />
-                    <ui:VisualElement name="recent-list" class="recent-list" />
-                </ui:VisualElement>
-
-                <ui:VisualElement name="quick-dock" class="quick-dock">
-                    <ui:Button name="dock-calibrate-btn" text="Calibrate" class="secondary" tooltip="Ctrl+K" />
-                    <ui:Button name="dock-away-btn" text="Away" class="secondary" tooltip="Space" />
-                    <ui:Button name="dock-png-btn" text="Photo" class="secondary" tooltip="Ctrl+P" />
-                    <ui:Button name="dock-obs-btn" text="OBS" class="secondary" />
-                    <ui:Button name="dock-zen-btn" text="Hide UI" class="secondary" tooltip="F9" />
-                </ui:VisualElement>
-            </ui:VisualElement>
-
-            <!-- Inspector -->
-            <ui:VisualElement name="inspector-drawer" class="panel inspector">
-                <ui:VisualElement class="panel-header">
-                    <ui:Button name="inspector-collapse-btn" text="»" class="secondary icon-button" />
-                    <ui:Label text="INSPECTOR" class="panel-title panel-content" />
-                </ui:VisualElement>
-                <ui:ScrollView class="panel-content">
-                    <ui:Label text="Motion style" class="field-label" />
-                    <ui:DropdownField name="motion-style" />
-                    <ui:Label text="Responsiveness" class="field-label" />
-                    <ui:DropdownField name="responsiveness" />
-                    <ui:VisualElement class="advanced-only">
-                        <ui:Toggle name="mirror-toggle" label="Mirror webcam" />
-                        <ui:Button name="reframe-btn" text="Reframe camera" class="secondary" />
-                    </ui:VisualElement>
-                </ui:ScrollView>
+                <ui:Button name="live-calibrate" class="icon-btn" tooltip="Calibrate (Ctrl+K)">
+                    <ui:VisualElement class="icon icon-calibrate" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="live-away" class="icon-btn" tooltip="Away (Space)">
+                    <ui:VisualElement class="icon icon-away" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="live-photo" class="icon-btn" tooltip="Save PNG (Ctrl+P)">
+                    <ui:VisualElement class="icon icon-photo" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="live-golive" class="icon-btn" tooltip="Go live to OBS">
+                    <ui:VisualElement class="icon icon-golive" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="live-hide" class="icon-btn" tooltip="Hide UI (F9)">
+                    <ui:VisualElement class="icon icon-hide" picking-mode="Ignore" />
+                </ui:Button>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
