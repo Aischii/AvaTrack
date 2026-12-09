@@ -103,11 +103,47 @@ Reports are written to `unity-app/artifacts/verification/*.json`.
 
 ### 3.2 Remaining
 - [ ] Expression Radial Wheel (`Tab`) + Hand Gesture strip (`1`–`8`).
-- [ ] Advanced inspector content: range sliders, One-Euro tuning, webcam device/resolution, lip-sync mic.
-- [ ] Virtual Webcam sink (`UnityCapture`) and Win32 transparent click-through Desktop Overlay (`Alt + O`).
+- [ ] Advanced inspector content: range sliders, One-Euro tuning, lip-sync mic. *(Webcam device/resolution done in 3.3.)*
+- [ ] Virtual Webcam sink (now planned as Windows 11 Media Foundation in 3.4 phase 4) and Win32 transparent click-through Desktop Overlay (`Alt + O`).
 - [ ] **Thumbnail / Photo Studio Mode** (pose freeze/presets, 3-point lighting rig, FOV/view save, rule-of-thirds guide).
 - [ ] Optional VMC/OSC interop under Advanced settings.
 - **Exit Criteria**: A first-time user can launch AvaTrack, drop an avatar, calibrate in 1 click, and send a transparent feed to OBS (or export a 4K thumbnail PNG) without touching Advanced settings.
+
+### 3.3 Studio and tracking overhaul — built and verified
+- [x] Camera preview: docked in the side panel, mirrored, overlay of detected points, device and resolution pickers (640×480 / 1280×720 / 1920×1080), remembered.
+- [x] Native Media Foundation capture (`native/camera`, `NativeCamera`): MJPG at 30 fps on USB 2.0 webcams; WebCamTexture fallback.
+- [x] Head direction, visemes, face strength (neutral baseline + curve), hand IK to the tracked wrist, palm-facing wrist, fingers, forearm twist (60/40), frame interpolation.
+- [x] Calibration wizard (source → hands beside face with arm-proportion measurement → neutral face); automatic 3 s quick calibration on later starts.
+- [x] Side panel: steps Avatar / Camera / Calibration / Send to OBS, tabs Setup / Body / Face / Output / Status, one-line help per option; thin themed scrollbars; [DESIGN.md](../DESIGN.md).
+
+### 3.4 Tracking Kit & feature parity — in progress
+Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCast, OpenSeeFace, Kalidokit, SysMocap, XR Animator and OpenVtuber; techniques are re-implemented, no code copied.
+- **Phase 1 — Tracking feel** *(done, `66bc48c`)*
+  - [x] One Euro smoothing with a fifth level, Smoothest.
+  - [x] Fingertip gating: fingers relax when fingertips leave the frame; wrist and arm stay tracked.
+  - [x] Hand-over-face hold: last good face kept up to 2 s.
+  - [x] Tracker modes Fluid / Smooth (30/s) / Eco (20/s) with reduced hand search.
+- **Phase 2 — Fused Tracking Kit**
+  - [ ] One solver, no source picker: per body part (head, eyes, mouth, brows, body, each hand) pick the best available signal each frame by confidence and freshness; Advanced can force a source.
+  - [ ] iPhone ↔ webcam face hand-over folds into the kit (no separate Hybrid mode).
+  - [ ] Blink stabilizer: past a head-yaw threshold the hidden eye follows the visible one; optional no-wink.
+  - [ ] Gaze from iris position relative to an estimated eyeball centre.
+  - [ ] Head pose cross-check: PnP fit of face landmarks to a 3D face model, blended with MediaPipe's matrix.
+  - [ ] Eye-open correction, match both eyes, per-blendshape maximum per avatar.
+- **Phase 3 — Expressions**
+  - [ ] Expression capture in the Face tab (neutral, smile, sad, angry, surprised; per user).
+  - [ ] Expression hotkeys (with modifiers and numpad).
+  - [ ] Mic lip sync: mic picks the vowel, camera jaw sets how open.
+- **Phase 4 — Inputs, outputs, usability**
+  - [ ] VMC protocol receive (Waidayo, VirtualMotionCapture, other trackers) as a kit input.
+  - [ ] Windows 11 Media Foundation virtual camera ("AvaTrack Camera").
+  - [ ] Camera diagnostics: driver settings, warnings for virtual/IR cameras and a covered lens.
+  - [ ] Reset hotkeys (head, gaze, expressions) and optional automatic re-zero.
+- **Phase 5 — OpenSeeFace**
+  - [ ] Bundle OpenSeeFace (BSD-2) `facetracker.exe`, launched and stopped by AvaTrack, as a light-CPU kit input for the face and gaze.
+- **Phase 6 — Mocap record & export**
+  - [ ] Record tracking sessions and export BVH and VRMA.
+- **Exit criteria**: a user presses Start with any mix of webcam, iPhone and VMC devices and every body part uses the best signal without choosing a source; all phases verified by suites and a real-webcam session.
 
 ## Milestone 4 — Hardening, Profiling & Release
 **Goal**: Production stability and clean distribution.
