@@ -159,6 +159,19 @@ namespace AvaTrack.Editor
             viewport.cullingMask = ~(1 << CaptureRig.UiLayer);
             viewportGo.transform.SetPositionAndRotation(new Vector3(0f, 1.35f, 2.2f), Quaternion.Euler(0f, 180f, 0f));
 
+            viewportGo.AddComponent<AudioListener>(); // uLipSync reads mic audio through the audio filter chain
+
+            // Mic lip sync: muted output, sample vowel profile (referenced here so builds include it).
+            var lipGo = new GameObject("Lip Sync");
+            lipGo.AddComponent<AudioSource>();
+            var micComp = lipGo.AddComponent<uLipSync.uLipSyncMicrophone>();
+            micComp.isAutoStart = false;
+            var lip = lipGo.AddComponent<uLipSync.uLipSync>();
+            lip.outputSoundGain = 0f;
+            lip.profile = AssetDatabase.LoadAssetAtPath<uLipSync.Profile>("Packages/com.hecomi.ulipsync/Assets/Profiles/uLipSync-Profile-Sample.asset");
+            if (lip.profile == null) Debug.LogWarning("[M3StudioSceneBuilder] uLipSync sample profile not found; lip sync will follow volume only.");
+            lipGo.AddComponent<AvaTrack.Tracking.Audio.ULipSyncAudioSource>();
+
             var captureGo = new GameObject("Capture Camera");
             captureGo.AddComponent<Camera>();
             var rig = captureGo.AddComponent<CaptureRig>();

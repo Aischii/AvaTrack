@@ -185,6 +185,7 @@ namespace AvaTrack.UI.Studio
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
             BindLook();
+            BindFaceExtras();
             StyleControls();
             var faceMode = _root.Q<DropdownField>("face-mode");
             if (faceMode != null)
@@ -278,6 +279,7 @@ namespace AvaTrack.UI.Studio
                 Preview.Tick(Time.unscaledDeltaTime);
             }
             Wizard?.Tick(Time.unscaledDeltaTime);
+            CaptureView?.Tick();
             UpdateIdle(Time.realtimeSinceStartup, Input.mousePosition != _lastMouse || Input.anyKey);
             _lastMouse = Input.mousePosition;
 
@@ -363,6 +365,91 @@ namespace AvaTrack.UI.Studio
         private void RefreshSliderValues()
         {
             foreach (KeyValuePair<Slider, Label> p in _sliderValues) p.Value.text = $"{Mathf.RoundToInt(p.Key.value)}%";
+        }
+
+        public ExpressionCaptureView CaptureView { get; private set; }
+        private string _hotkeysFor;
+        private int _hotkeysVersion = -1, _hotkeysBuilt;
+
+        private void BindFaceExtras()
+        {
+            if (_session == null) return;
+            if (CaptureView != null) CaptureView.Root.RemoveFromHierarchy();
+            CaptureView = new ExpressionCaptureView(_root, _session);
+            Click("capture-btn", () => CaptureView.Open());
+            Click("capture-reset-btn", () => _session.ResetExpressionRange());
+
+            var mic = _root.Q<Toggle>("mic-toggle");
+            mic?.SetValueWithoutNotify(_session.MicLipSync);
+            mic?.RegisterValueChangedCallback(e => _session.MicLipSync = e.newValue);
+            var device = _root.Q<DropdownField>("mic-device");
+            if (device != null)
+            {
+                string[] names = _session.MicDevices;
+                device.choices = names.Length > 0 ? new List<string>(names) : new List<string> { "No microphone found" };
+                device.index = names.Length > 0 ? _session.MicDeviceIndex : 0;
+                device.SetEnabled(names.Length > 0);
+                device.RegisterValueChangedCallback(_ => _session.MicDeviceIndex = device.index);
+            }
+            var gain = _root.Q<Slider>("mic-gain");
+            gain?.SetValueWithoutNotify(_session.MicGain * 100f);
+            gain?.RegisterValueChangedCallback(e => _session.MicGain = e.newValue / 100f);
+            var gate = _root.Q<Slider>("mic-gate");
+            gate?.SetValueWithoutNotify(_session.MicGate * 100f);
+            gate?.RegisterValueChangedCallback(e => _session.MicGate = e.newValue / 100f);
+            _session.Hotkeys.Changed += () => _hotkeysBuilt++;
+        }
+
+        private void RefreshFaceExtras()
+        {
+            SetText("capture-status", _session.HasExpressionRange ? "Captured: your expression range is in use." : "Not captured yet: using the default range.");
+            _root.Q("capture-btn")?.SetEnabled(_session.IsTracking);
+            _root.Q("capture-reset-btn")?.SetEnabled(_session.HasExpressionRange);
+            VisualElement fill = _root.Q("mic-meter-fill");
+            if (fill != null) fill.style.width = Length.Percent(Mathf.Clamp01(_session.MicLevel) * 100f);
+
+            VisualElement list = _root.Q("hotkey-list");
+            if (list == null) return;
+            string key = _session.HasAvatar ? _session.AvatarPath : null;
+            if (key == _hotkeysFor && _hotkeysBuilt == _hotkeysVersion) return;
+            _hotkeysFor = key;
+            _hotkeysVersion = _hotkeysBuilt;
+            list.Clear();
+            if (key == null || _session.Host.Current.Expressions.Count == 0)
+            {
+                list.Add(new Label(key == null ? "Load an avatar first." : "This avatar has no expressions.") { name = "hotkey-empty" });
+                return;
+            }
+            ExpressionHotkeys hk = _session.Hotkeys;
+            foreach (var item in _session.Host.Current.Expressions)
+            {
+                string id = item.Id;
+                var row = new VisualElement();
+                row.AddToClassList("hotkey-row");
+                row.Add(new Label(string.IsNullOrEmpty(item.DisplayName) ? id : item.DisplayName));
+                string bound = ExpressionHotkeys.BindingFor(_session.Host.Profile, id);
+                var btn = new Button(() =>
+                {
+                    if (hk.Listening == id) hk.StopListening(); else hk.Listen(id);
+                }) { text = hk.Listening == id ? "Press a key…" : bound ?? "Set key" };
+                btn.AddToClassList("secondary");
+                btn.AddToClassList("hotkey-key");
+                btn.EnableInClassList("is-listening", hk.Listening == id);
+                btn.EnableInClassList("is-on", hk.IsActive(id));
+                row.Add(btn);
+                if (bound != null)
+                {
+                    var clear = new Button(() =>
+                    {
+                        ExpressionHotkeys.SetBinding(_session.Host.Profile, id, null);
+                        _session.Host.SaveProfile();
+                        _hotkeysBuilt++;
+                    }) { text = "×", tooltip = "Remove hotkey" };
+                    clear.AddToClassList("secondary");
+                    row.Add(clear);
+                }
+                list.Add(row);
+            }
         }
 
         private void BindLook()
@@ -751,6 +838,7 @@ namespace AvaTrack.UI.Studio
             SetText("status-detail", BuildStatusText(tracking));
             RefreshLimits();
             RefreshSliderValues();
+            RefreshFaceExtras();
             SetText("iphone-endpoint", $"iFacialMocap: {_session.IPhoneEndpoint}");
             bool recording = _session.IsRecordingLandmarks;
             SetText("record-status", recording ? $"Recording… {Mathf.RoundToInt(_session.RecordingProgress * 100f)}% (click again to stop)"

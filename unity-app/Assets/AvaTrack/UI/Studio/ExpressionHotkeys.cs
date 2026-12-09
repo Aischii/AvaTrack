@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using AvaTrack.Core.Avatars;
+using AvaTrack.Core.Profiles;
+using UnityEngine;
+
+namespace AvaTrack.UI.Studio
+{
+    /// <summary>
+    /// Global expression hotkeys (work while AvaTrack is in the background): each binding toggles one avatar
+    /// expression. Keys are read with the Win32 key state each frame, so nothing is intercepted and other apps
+    /// still receive the key. Bindings are saved per avatar in the profile's hotkeys list.
+    /// </summary>
+    public sealed class ExpressionHotkeys
+    {
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+
+        private const int VkShift = 0x10, VkCtrl = 0x11, VkAlt = 0x12;
+        private readonly HashSet<string> _down = new HashSet<string>();
+        private readonly Dictionary<string, bool> _active = new Dictionary<string, bool>();
+        private static bool _apiOk = true;
+
+        /// <summary>Set while the UI waits for a key to assign to this expression id.</summary>
+        public string Listening { get; private set; }
+        public event Action Changed;
+
+        public static bool IsDown(int vk)
+        {
+            if (!_apiOk) return false;
+            try { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+            catch (Exception) { _apiOk = false; return false; }
+        }
+
+        /// <summary>"Ctrl+Shift+F1", "Alt+Numpad3", "K".</summary>
+        public static string KeyName(int vk)
+        {
+            if (vk >= 0x70 && vk <= 0x87) return "F" + (vk - 0x6F);
+            if (vk >= 0x30 && vk <= 0x39) return ((char)vk).ToString();
+            if (vk >= 0x41 && vk <= 0x5A) return ((char)vk).ToString();
+            if (vk >= 0x60 && vk <= 0x69) return "Numpad" + (vk - 0x60);
+            switch (vk)
+            {
+                case 0x1B: return "Escape";
+                case 0x6A: return "Numpad*"; case 0x6B: return "Numpad+"; case 0x6D: return "Numpad-"; case 0x6F: return "Numpad/";
+                case 0x20: return "Space"; case 0x2D: return "Insert"; case 0x2E: return "Delete"; case 0x24: return "Home"; case 0x23: return "End";
+                case 0x21: return "PageUp"; case 0x22: return "PageDown";
+            }
+            return "Key" + vk;
+        }
+
+        public static string Combo(bool ctrl, bool alt, bool shift, int vk) =>
+            (ctrl ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (shift ? "Shift+" : "") + KeyName(vk);
+
+        private static IEnumerable<int> BindableKeys()
+        {
+            for (int vk = 0x30; vk <= 0x39; vk++) yield return vk;
+            for (int vk = 0x41; vk <= 0x5A; vk++) yield return vk;
+            for (int vk = 0x60; vk <= 0x6F; vk++) yield return vk;
+            for (int vk = 0x70; vk <= 0x87; vk++) yield return vk;
+            foreach (int vk in new[] { 0x1B, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2D, 0x2E }) yield return vk;
+        }
+
+        /// <summary>Combo strings pressed this frame (newly down).</summary>
+        private List<string> NewlyPressed()
+        {
+            var pressed = new List<string>();
+            bool ctrl = IsDown(VkCtrl), alt = IsDown(VkAlt), shift = IsDown(VkShift);
+            foreach (int vk in BindableKeys())
+            {
+                string key = KeyName(vk);
+                if (IsDown(vk)) { if (_down.Add(key)) pressed.Add(Combo(ctrl, alt, shift, vk)); }
+                else _down.Remove(key);
+            }
+            return pressed;
+        }
+
+        public void Listen(string expressionId) { Listening = expressionId; Changed?.Invoke(); }
+        public void StopListening() { Listening = null; Changed?.Invoke(); }
+
+        public static string BindingFor(AvatarProfileData profile, string expressionId)
+        {
+            if (profile?.hotkeys == null) return null;
+            foreach (HotkeyBindingDto h in profile.hotkeys)
+                if (h.actionType == "Expression" && h.targetName == expressionId) return h.keyBinding;
+            return null;
+        }
+
+        public static void SetBinding(AvatarProfileData profile, string expressionId, string combo)
+        {
+            if (profile == null) return;
+            profile.hotkeys ??= new List<HotkeyBindingDto>();
+            profile.hotkeys.RemoveAll(h => h.actionType == "Expression" && (h.targetName == expressionId || (combo != null && h.keyBinding == combo)));
+            if (!string.IsNullOrEmpty(combo))
+                profile.hotkeys.Add(new HotkeyBindingDto { actionType = "Expression", targetName = expressionId, keyBinding = combo, value = 1f });
+        }
+
+        public bool IsActive(string expressionId) => _active.TryGetValue(expressionId, out bool a) && a;
+
+        /// <summary>Applies pressed combos: assigns while listening, otherwise toggles the bound expression.</summary>
+        public void Handle(IList<string> pressed, AvatarProfileData profile, Action<string, bool> setExpression)
+        {
+            foreach (string combo in pressed)
+            {
+                if (Listening != null)
+                {
+                    if (combo.EndsWith("Escape", StringComparison.Ordinal)) { StopListening(); continue; }
+                    SetBinding(profile, Listening, combo);
+                    Listening = null;
+                    Changed?.Invoke();
+                    continue;
+                }
+                if (profile?.hotkeys == null || combo.EndsWith("Escape", StringComparison.Ordinal)) continue;
+                foreach (HotkeyBindingDto h in profile.hotkeys)
+                {
+                    if (h.actionType != "Expression" || h.keyBinding != combo) continue;
+                    bool on = !IsActive(h.targetName);
+                    _active[h.targetName] = on;
+                    setExpression(h.targetName, on);
+                    Changed?.Invoke();
+                }
+            }
+        }
+
+        public void Tick(StudioSession session)
+        {
+            if (session == null || !session.HasAvatar) return;
+            List<string> pressed = NewlyPressed();
+            if (pressed.Count == 0) return;
+            AvatarProfileData profile = session.Host.Profile;
+            bool hadListen = Listening != null;
+            Handle(pressed, profile, (id, on) => session.Host.Current.SetExpression(id, 1f, on));
+            if (hadListen && Listening == null) session.Host.SaveProfile();
+        }
+
+        public void ResetState() => _active.Clear();
+    }
+}

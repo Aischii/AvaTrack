@@ -139,15 +139,15 @@ Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCa
   - [x] Gaze from iris position relative to an estimated eyeball centre.
   - [x] Head pose cross-check: a head rotation built from face points rejects single-frame spikes in MediaPipe's matrix (a lighter stand-in for a full PnP fit).
   - [x] Eye-open correction, match both eyes, per-avatar face limit sliders (Face tab).
-- **Phase 3 — Expressions**
-  - [ ] Expression capture in the Face tab (neutral, smile, sad, angry, surprised; per user).
-  - [ ] Expression hotkeys (with modifiers and numpad).
-  - [ ] Mic lip sync: mic picks the vowel, camera jaw sets how open.
+- **Phase 3 — Expressions** *(done)*
+  - [x] Expression capture (Face tab): 11 guided poses (neutral, smile, sad, angry, surprised, A I U E O, eyes closed; 2 s ready + 3 s hold each). Each ARKit channel's 90th-percentile peak becomes its calibration maximum. Saved per person, used with every avatar, with a Reset button.
+  - [x] Mic lip sync (on by default when a mic exists): the mic picks the vowel shape, the camera jaw sets the opening; the mic alone moves the mouth when the face is lost. Device, gain, noise gate and a level meter. Studio scene has a muted uLipSync object with the sample vowel profile and an AudioListener.
+  - [x] Global expression hotkeys: click a key box, press a combo (Ctrl/Alt/Shift, numpad, F-keys); the key toggles the expression even while AvaTrack is in the background. Saved per avatar.
 - **Phase 4 — Inputs, outputs, usability**
   - [ ] VMC protocol receive (Waidayo, VirtualMotionCapture, other trackers) as a kit input.
   - [ ] Windows 11 Media Foundation virtual camera ("AvaTrack Camera").
   - [ ] Camera diagnostics: driver settings, warnings for virtual/IR cameras and a covered lens.
-  - [ ] Reset hotkeys (head, gaze, expressions) and optional automatic re-zero.
+  - [ ] Reset hotkeys (head, gaze, expressions) and optional automatic re-zero (reuse the global key reader from phase 3).
 - **Phase 5 — OpenSeeFace**
   - [ ] Bundle OpenSeeFace (BSD-2) `facetracker.exe`, launched and stopped by AvaTrack, as a light-CPU kit input for the face and gaze.
 - **Phase 6 — Mocap record & export**

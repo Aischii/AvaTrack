@@ -179,8 +179,27 @@
                         <ui:Label text="The most each part of this avatar's face may move, in percent. Lower one if that part stretches or clips on this model. Saved per avatar." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card">
-                        <ui:Label text="Expression calibration" class="option-title" />
-                        <ui:Label text="Coming next: capture your smile, vowels, brows and winks at three head angles so each expression reaches 100% on your face." class="option-help" />
+                        <ui:Label text="Expression capture" class="option-title" />
+                        <ui:Label name="capture-status" text="" class="muted" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="capture-btn" text="Capture my expressions" class="primary" />
+                            <ui:Button name="capture-reset-btn" text="Reset" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:Label text="About a minute: hold neutral, smile, sad, angry, surprised, A I U E O and closed eyes for 3 seconds each. AvaTrack learns how far your own face goes, so each expression reaches 100% on the avatar. Saved for you, used with every avatar." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Microphone lip sync" class="option-title" />
+                        <ui:Toggle name="mic-toggle" label="Use microphone" value="true" />
+                        <ui:DropdownField name="mic-device" />
+                        <ui:Slider name="mic-gain" label="Mic gain" low-value="25" high-value="400" value="100" />
+                        <ui:Slider name="mic-gate" label="Noise gate" low-value="0" high-value="50" value="5" />
+                        <ui:VisualElement name="mic-meter" class="mic-meter"><ui:VisualElement name="mic-meter-fill" class="mic-meter-fill" /></ui:VisualElement>
+                        <ui:Label text="Your voice picks the mouth shape (A I U E O) and the camera decides how wide it opens. If the camera loses your face while you talk, the mic keeps the mouth moving. Raise the gate if the mouth moves with background noise." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Expression hotkeys" class="option-title" />
+                        <ui:VisualElement name="hotkey-list" />
+                        <ui:Label text="Click a key box, then press any key (with Ctrl, Alt or Shift if you like); Esc cancels. The key toggles that expression, even while you're in OBS or a game. Saved per avatar." class="option-help" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 

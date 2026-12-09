@@ -81,6 +81,9 @@ namespace AvaTrack.Tracking.Fusion
         /// <summary>Webcam expression strength (1 = full); see FaceShaping. iPhone faces are left as they are.</summary>
         public float FaceStrength { get; set; } = 1f;
 
+        /// <summary>Expression capture in progress (fed with raw, uncalibrated face frames).</summary>
+        public ExpressionCapture Capture { get; set; }
+
         /// <summary>Multiplier on head rotation after calibration (1 = as tracked).</summary>
         public float HeadRange { get; set; } = 1f;
 
@@ -148,6 +151,7 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             // Sample active calibration sessions before applying offsets
+            if (hasFace) Capture?.Feed(_rawFace, currentTimeSeconds);
             if (_calibration.IsQuickCalibrating)
             {
                 _calibration.SampleQuickCalibration(_rawFace, _rawBody, currentTimeSeconds);
@@ -175,7 +179,11 @@ namespace AvaTrack.Tracking.Fusion
                 _rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] = FaceKit.EyeOpenCorrection(_rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft]);
                 _rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkRight] = FaceKit.EyeOpenCorrection(_rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkRight]);
             }
-            if (hasFace) CrossFadeFaceSource(currentTimeSeconds);
+            if (!hasFace && outFace != null && TryMicOnlyFace())
+            {
+                hasFace = true; // face lost but you're talking: hold the last face and let the mic move the mouth
+            }
+            else if (hasFace) CrossFadeFaceSource(currentTimeSeconds);
             ApplyLipSyncBlend(_rawFace);
             ApplyMotionStyle(_rawFace, _rawBody);
 
@@ -362,12 +370,48 @@ namespace AvaTrack.Tracking.Fusion
                 face.SetWeight(ArkitBlendshape.MouthSmileLeft, Mathf.Max(face.GetWeight(ArkitBlendshape.MouthSmileLeft), i * 0.45f));
                 face.SetWeight(ArkitBlendshape.MouthSmileRight, Mathf.Max(face.GetWeight(ArkitBlendshape.MouthSmileRight), i * 0.45f));
             }
+            else if (LipSyncMode == LipSyncBlendMode.VowelBlend)
+            {
+                ApplyVowelBlend(face, a, i, u, e, o, jawOpen);
+            }
             else if (LipSyncMode == LipSyncBlendMode.MicPriority)
             {
                 face.SetWeight(ArkitBlendshape.JawOpen, jawOpen);
                 face.SetWeight(ArkitBlendshape.MouthFunnel, o * 0.85f);
                 face.SetWeight(ArkitBlendshape.MouthPucker, u * 0.85f);
             }
+        }
+
+        /// <summary>
+        /// Mic picks the vowel, camera decides how open: the shares of A/I/U/E/O shape the mouth (funnel, pucker,
+        /// stretch, how much of the opening is jaw) while the camera's jaw (or the mic's, if larger) sets the size.
+        /// Silence leaves the camera mouth untouched; the blend grows with how clearly a vowel is heard.
+        /// </summary>
+        public static void ApplyVowelBlend(UnifiedFaceFrame face, float a, float i, float u, float e, float o, float micJaw)
+        {
+            float sum = a + i + u + e + o;
+            if (sum < 0.05f) return;
+            float sA = a / sum, sI = i / sum, sU = u / sum, sE = e / sum, sO = o / sum;
+            float confidence = Mathf.Clamp01(sum * 2f);
+            float open = Mathf.Max(face.GetWeight(ArkitBlendshape.JawOpen), micJaw * 0.7f);
+            float jaw = open * (sA + 0.6f * sE + 0.7f * sO + 0.35f * sI + 0.3f * sU);
+            void Mix(ArkitBlendshape s, float mic) => face.SetWeight(s, Mathf.Lerp(face.GetWeight(s), Mathf.Clamp01(mic), confidence));
+            Mix(ArkitBlendshape.JawOpen, jaw);
+            Mix(ArkitBlendshape.MouthFunnel, sO * 0.8f);
+            Mix(ArkitBlendshape.MouthPucker, sU * 0.85f);
+            Mix(ArkitBlendshape.MouthStretchLeft, sI * 0.6f + sE * 0.35f);
+            Mix(ArkitBlendshape.MouthStretchRight, sI * 0.6f + sE * 0.35f);
+        }
+
+        private bool TryMicOnlyFace()
+        {
+            if (LipSyncMode == LipSyncBlendMode.Disabled || _lipSync == null || !_haveLastFace) return false;
+            if (!_lipSync.TryReadVowelWeights(out float a, out float i, out float u, out float e, out float o, out float jaw)) return false;
+            if (a + i + u + e + o < 0.05f && jaw < 0.05f) return false;
+            CopyFace(_lastFace, _rawFace);
+            _rawFace.IsValid = true;
+            _rawFace.SetWeight(ArkitBlendshape.JawOpen, jaw);
+            return true;
         }
 
         private void ApplyMotionStyle(UnifiedFaceFrame face, UnifiedUpperBodyFrame body)

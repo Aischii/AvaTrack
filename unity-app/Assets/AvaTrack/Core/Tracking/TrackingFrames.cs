@@ -40,7 +40,8 @@ namespace AvaTrack.Core.Tracking
     {
         Disabled = 0,
         MaxBlend = 1,
-        MicPriority = 2
+        MicPriority = 2,
+        VowelBlend = 3   // mic picks the vowel shape, the camera's jaw sets how open
     }
 
     /// <summary>

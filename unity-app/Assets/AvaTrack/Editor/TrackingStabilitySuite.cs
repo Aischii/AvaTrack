@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AvaTrack.Core.Tracking;
+using AvaTrack.Tracking.Calibration;
 using AvaTrack.Tracking.Fusion;
 using AvaTrack.Tracking.MediaPipe;
 using Newtonsoft.Json;
@@ -74,6 +75,7 @@ namespace AvaTrack.Editor
             TrackingFeelChecks();
             FaceKitChecks();
             VrcftChecks();
+            ExpressionChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -199,6 +201,89 @@ namespace AvaTrack.Editor
             k[FaceKit.LIris] = new Vector3(lc + irisDx * leftWidth / 2, y + irisDy * leftWidth / 2, 0);
             k[FaceKit.Nose] = new Vector3(0.5f, 0.47f, -0.05f); k[FaceKit.Chin] = new Vector3(0.5f, 0.6f, 0); k[FaceKit.Forehead] = new Vector3(0.5f, 0.28f, 0);
             return k;
+        }
+
+        private sealed class FakeMic : ILipSyncSource
+        {
+            public float A, I, U, E, O, Jaw;
+            public string SourceId => "fake-mic";
+            public bool IsRunning => true;
+            public bool IsReceivingData => true;
+            public void StartSource() { }
+            public void StopSource() { }
+            public void Dispose() { }
+            public bool TryReadVowelWeights(out float a, out float i, out float u, out float e, out float o, out float jaw)
+            { a = A; i = I; u = U; e = E; o = O; jaw = Jaw; return true; }
+        }
+
+        private static void ExpressionChecks()
+        {
+            // Capture: a smile that only reaches 0.6 on this face becomes the smile maximum.
+            var cap = new ExpressionCapture();
+            cap.Begin(0.0);
+            var f = new UnifiedFaceFrame { IsValid = true };
+            double t = 0;
+            int guard = 0;
+            while (cap.IsRunning && guard++ < 5000)
+            {
+                Array.Clear(f.Blendshapes, 0, f.Blendshapes.Length);
+                if (cap.CurrentPose.Name == "Smile") { f.SetWeight(ArkitBlendshape.MouthSmileLeft, 0.6f); f.SetWeight(ArkitBlendshape.MouthSmileRight, 0.58f); }
+                if (cap.CurrentPose.Name == "Eyes closed") { f.SetWeight(ArkitBlendshape.EyeBlinkLeft, 0.7f); }
+                if (cap.CurrentPose.Name == "Neutral") f.SetWeight(ArkitBlendshape.JawOpen, 0.9f); // ignored: neutral never sets a peak
+                cap.Feed(f, t);
+                t += 1.0 / 30.0;
+            }
+            float total = ExpressionCapture.Poses.Length * (ExpressionCapture.ReadySeconds + ExpressionCapture.RecordSeconds);
+            Check(cap.IsDone && Mathf.Abs(cap.Peaks[(int)ArkitBlendshape.MouthSmileLeft] - 0.6f) < 0.01f
+                  && Mathf.Abs(cap.Peaks[(int)ArkitBlendshape.EyeBlinkLeft] - 0.7f) < 0.01f && cap.Peaks[(int)ArkitBlendshape.JawOpen] < 0.01f
+                  && Mathf.Abs((float)t - total) < 0.6f,
+                $"expression capture: smile {cap.Peaks[(int)ArkitBlendshape.MouthSmileLeft]:F2} blink {cap.Peaks[(int)ArkitBlendshape.EyeBlinkLeft]:F2} jaw {cap.Peaks[(int)ArkitBlendshape.JawOpen]:F2} done {cap.IsDone}; {ExpressionCapture.Poses.Length} poses in {t:F1} s learn the smile (0.60) and blink (0.70) peaks; neutral adds none");
+
+            var data = new CalibrationData();
+            data.ObservedFaceMin[(int)ArkitBlendshape.MouthSmileLeft] = 0.05f;
+            ExpressionCapture.ApplyPeaks(cap.Peaks, data);
+            var cal = new CalibrationController();
+            ExpressionCapture.ApplyPeaks(cap.Peaks, cal.Data);
+            cal.Data.HasFaceCalibration = true;
+            var probe = new UnifiedFaceFrame { IsValid = true };
+            probe.SetWeight(ArkitBlendshape.MouthSmileLeft, 0.6f);
+            probe.SetWeight(ArkitBlendshape.JawOpen, 0.5f);
+            cal.ApplyCalibration(probe, null);
+            float[] round = ExpressionCapture.Deserialize(ExpressionCapture.Serialize(cap.Peaks));
+            Check(Mathf.Approximately(data.ObservedFaceMax[(int)ArkitBlendshape.MouthSmileLeft], cap.Peaks[(int)ArkitBlendshape.MouthSmileLeft])
+                  && data.ObservedFaceMax[(int)ArkitBlendshape.JawOpen] == 1f
+                  && probe.GetWeight(ArkitBlendshape.MouthSmileLeft) > 0.98f && Mathf.Approximately(probe.GetWeight(ArkitBlendshape.JawOpen), 0.5f)
+                  && round != null && Mathf.Abs(round[(int)ArkitBlendshape.MouthSmileLeft] - cap.Peaks[(int)ArkitBlendshape.MouthSmileLeft]) < 0.001f,
+                "captured peaks: your full smile now reads 1.0; uncaptured channels keep 0–1; saved and loaded");
+
+            // Vowel blend: mic says "O" while the camera jaw is half open.
+            var face = new UnifiedFaceFrame { IsValid = true };
+            face.SetWeight(ArkitBlendshape.JawOpen, 0.5f);
+            TrackingFusionRouter.ApplyVowelBlend(face, 0f, 0f, 0f, 0f, 0.8f, 0.4f);
+            var silent = new UnifiedFaceFrame { IsValid = true };
+            silent.SetWeight(ArkitBlendshape.JawOpen, 0.5f);
+            TrackingFusionRouter.ApplyVowelBlend(silent, 0f, 0f, 0f, 0f, 0.01f, 0f);
+            Check(face.GetWeight(ArkitBlendshape.MouthFunnel) > 0.7f && Mathf.Abs(face.GetWeight(ArkitBlendshape.JawOpen) - 0.35f) < 0.02f
+                  && face.GetWeight(ArkitBlendshape.MouthPucker) < 0.01f && Mathf.Approximately(silent.GetWeight(ArkitBlendshape.JawOpen), 0.5f),
+                "mic lip sync: the mic picks the O shape, the camera jaw sets the opening; silence leaves the camera mouth");
+
+            // Face lost while talking: the mic keeps the mouth moving.
+            var src = new ReplaySource();
+            var mic = new FakeMic();
+            var router = new TrackingFusionRouter(src, null, null, mic) { ActiveMode = TrackingSourceMode.WebcamOnly, LipSyncMode = LipSyncBlendMode.VowelBlend };
+            var live = new UnifiedFaceFrame { IsValid = true, TimestampSeconds = 1.0 };
+            src.SetFace(live);
+            var outFace = new UnifiedFaceFrame();
+            router.Tick(1.0, outFace, null);
+            src.SetFace(new UnifiedFaceFrame { IsValid = false });
+            mic.A = 0.8f; mic.Jaw = 0.8f;
+            bool moved = false;
+            for (int i = 1; i <= 10; i++)
+            {
+                router.Tick(1.0 + i / 30.0, outFace, null);
+                if (outFace.GetWeight(ArkitBlendshape.JawOpen) > 0.2f) moved = true;
+            }
+            Check(moved, "mic lip sync: with the face lost, talking still opens the mouth");
         }
 
         private static void VrcftChecks()

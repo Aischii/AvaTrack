@@ -26,6 +26,22 @@ namespace AvaTrack.Tracking.Audio
         public float Sensitivity { get => _sensitivity; set => _sensitivity = Mathf.Clamp(value, 0.1f, 4f); }
         public float Smoothness { get => _smoothness; set => _smoothness = Mathf.Clamp01(value); }
 
+        /// <summary>Volume (after gain) below which the mic counts as silent, 0–0.5.</summary>
+        public float Gate { get; set; } = 0.05f;
+
+        /// <summary>Latest input level after gain, 0–1 (for a level meter).</summary>
+        public float Level { get; private set; }
+
+        /// <summary>Microphone device names (Unity order).</summary>
+        public static string[] DeviceNames() => Microphone.devices;
+
+        /// <summary>Selects the microphone by index (restarts recording if running).</summary>
+        public void SetDevice(int index)
+        {
+            if (_microphone == null) _microphone = GetComponent<uLipSyncMicrophone>();
+            if (_microphone != null) _microphone.index = Mathf.Max(0, index);
+        }
+
         private void Awake()
         {
             if (_lipSync == null) _lipSync = GetComponent<uLipSync.uLipSync>();
@@ -83,6 +99,8 @@ namespace AvaTrack.Tracking.Audio
         public void OnLipSyncUpdate(LipSyncInfo info)
         {
             float vol = Mathf.Clamp01(info.volume * _sensitivity);
+            Level = vol;
+            if (vol < Gate) vol = 0f;
             float rawA = 0f, rawI = 0f, rawU = 0f, rawE = 0f, rawO = 0f;
 
             if (info.phonemeRatios != null && info.phonemeRatios.Count > 0)

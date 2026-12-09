@@ -987,3 +987,12 @@
 .studio-root .unity-scroller .unity-base-slider__dragger:hover,
 .studio-root .unity-scroller .unity-base-slider__dragger:active { background-color: var(--scroll-thumb-hover); }
 .studio-root .unity-scroller .unity-base-slider__dragger-border { display: none; }
+
+/* ---- Mic meter, hotkey rows ---- */
+.mic-meter { height: 6px; border-radius: 3px; background-color: var(--border-strong); margin: 8px 0 4px 0; overflow: hidden; }
+.mic-meter-fill { height: 6px; width: 0; background-color: var(--accent-live); border-radius: 3px; }
+.hotkey-row { flex-direction: row; align-items: center; justify-content: space-between; margin: 3px 0; }
+.hotkey-row > Label { flex-shrink: 1; }
+.hotkey-key { min-width: 96px; margin: 0; padding: 4px 10px; }
+.hotkey-key.is-listening { border-color: var(--accent-primary); color: var(--accent-primary); }
+.hotkey-key.is-on { border-color: var(--accent-live); }

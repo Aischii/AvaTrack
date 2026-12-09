@@ -248,6 +248,25 @@ namespace AvaTrack.Editor
             Check(Mathf.Approximately(session.Host.RangeSettings.mouthOpen.max, 0.5f) && root.Q<Slider>("limit-mouthOpen") != null,
                 "Face tab limit sliders set this avatar's face range");
             controller.SetLimit("mouthOpen", mouthBefore);
+            // Hotkeys: listen → assign → press toggles the expression.
+            var hk = new ExpressionHotkeys();
+            var prof = new AvaTrack.Core.Profiles.AvatarProfileData();
+            string toggled = null; bool toggledOn = false;
+            hk.Listen("Joy");
+            hk.Handle(new[] { "Ctrl+Numpad1" }, prof, (id, on) => { toggled = id; toggledOn = on; });
+            bool bound = ExpressionHotkeys.BindingFor(prof, "Joy") == "Ctrl+Numpad1" && hk.Listening == null && toggled == null;
+            hk.Handle(new[] { "Ctrl+Numpad1" }, prof, (id, on) => { toggled = id; toggledOn = on; });
+            bool first = toggled == "Joy" && toggledOn;
+            hk.Handle(new[] { "Ctrl+Numpad1" }, prof, (id, on) => { toggled = id; toggledOn = on; });
+            hk.Listen("Angry");
+            hk.Handle(new[] { "Escape" }, prof, (id, on) => { });
+            Check(bound && first && !toggledOn && hk.Listening == null && ExpressionHotkeys.BindingFor(prof, "Angry") == null
+                  && ExpressionHotkeys.Combo(true, false, true, 0x70) == "Ctrl+Shift+F1",
+                "expression hotkeys: assign by pressing, the key toggles on/off, Esc cancels");
+            controller.Refresh();
+            Check(root.Q("hotkey-list").childCount > 0 && root.Q<Toggle>("mic-toggle") != null && root.Q("capture-btn") != null,
+                $"Face tab lists the avatar's expressions for hotkeys ({root.Q("hotkey-list").childCount}), mic and capture controls");
+
             session.SetFaceMode(1);
             bool standard = session.FaceTierLabel == "Standard expressions";
             session.SetFaceMode(0);

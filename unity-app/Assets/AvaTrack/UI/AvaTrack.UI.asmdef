@@ -5,7 +5,8 @@
     "AvaTrack.Core",
     "AvaTrack.Tracking",
     "AvaTrack.Avatars",
-    "AvaTrack.Outputs"
+    "AvaTrack.Outputs",
+    "uLipSync.Runtime"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

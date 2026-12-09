@@ -7,6 +7,7 @@ using AvaTrack.Core.Avatars;
 using AvaTrack.Core.Outputs;
 using AvaTrack.Core.Tracking;
 using AvaTrack.Outputs;
+using AvaTrack.Tracking.Audio;
 using AvaTrack.Tracking.Calibration;
 using AvaTrack.Tracking.Fusion;
 using AvaTrack.Tracking.IFacialMocap;
@@ -369,11 +370,13 @@ namespace AvaTrack.UI.Studio
                     _iphone.StartSource();
                 }
 
+                ApplySavedExpressionRange();
+                ILipSyncSource mic = StartMic();
                 _router = new TrackingFusionRouter(
                     useWebcam ? _webcam : null,
                     _iphone,
                     useWebcam ? _webcam : null,
-                    null,
+                    mic,
                     _calibration)
                 {
                     ActiveMode = mode,
@@ -382,6 +385,7 @@ namespace AvaTrack.UI.Studio
                     IsAwayModeActive = _away,
                     FaceStrength = FaceStrength,
                     HeadRange = HeadRange,
+                    LipSyncMode = mic != null ? LipSyncBlendMode.VowelBlend : LipSyncBlendMode.Disabled,
                 };
 
                 _autoCalibrateAt = -1f;
@@ -406,6 +410,8 @@ namespace AvaTrack.UI.Studio
         {
             if (_router != null) LogEvent("tracking stop");
             _router = null;
+            CancelExpressionCapture();
+            StopMic();
             if (_webcam != null && _webcam.IsRunning) _webcam.StopSource();
             if (_iphone != null)
             {
@@ -418,6 +424,129 @@ namespace AvaTrack.UI.Studio
                 SetStatus("Tracking stopped", false);
                 Changed?.Invoke();
             }
+        }
+
+        /// <summary>Global expression hotkeys for the loaded avatar.</summary>
+        public ExpressionHotkeys Hotkeys { get; } = new ExpressionHotkeys();
+
+        // ---- Expression capture (per person) ----------------------------------------------------
+
+        private const string FacePeaksKey = "AvaTrack.FacePeaks";
+        private ExpressionCapture _capture;
+
+        public ExpressionCapture ExpressionCaptureRun => _capture;
+        public bool IsCapturingExpressions => _capture != null && _capture.IsRunning;
+        public bool HasExpressionRange => ExpressionCapture.Deserialize(PlayerPrefs.GetString(FacePeaksKey, string.Empty)) != null;
+
+        /// <summary>Starts the guided expression capture (tracking must be running with a face).</summary>
+        public bool StartExpressionCapture()
+        {
+            if (_router == null) { SetStatus("Start tracking before capturing expressions", true); return false; }
+            _capture = new ExpressionCapture();
+            _capture.Begin(Time.realtimeSinceStartupAsDouble);
+            _router.Capture = _capture;
+            LogEvent("expression capture start");
+            Changed?.Invoke();
+            return true;
+        }
+
+        public void CancelExpressionCapture()
+        {
+            if (_capture == null) return;
+            _capture.Cancel();
+            if (_router != null) _router.Capture = null;
+            _capture = null;
+            Changed?.Invoke();
+        }
+
+        private void FinishExpressionCaptureIfDone()
+        {
+            if (_capture == null || !_capture.IsDone) return;
+            PlayerPrefs.SetString(FacePeaksKey, ExpressionCapture.Serialize(_capture.Peaks));
+            PlayerPrefs.Save();
+            ApplySavedExpressionRange();
+            if (_router != null) _router.Capture = null;
+            _capture = null;
+            LogEvent("expression capture done");
+            SetStatus("Expressions captured — your face now reaches the avatar's full range", false);
+            Changed?.Invoke();
+        }
+
+        /// <summary>Forgets the captured expression range (back to the full 0–1 range per shape).</summary>
+        public void ResetExpressionRange()
+        {
+            PlayerPrefs.DeleteKey(FacePeaksKey);
+            for (int i = 0; i < _calibration.Data.ObservedFaceMax.Length; i++) _calibration.Data.ObservedFaceMax[i] = 1f;
+            Changed?.Invoke();
+        }
+
+        private void ApplySavedExpressionRange()
+        {
+            float[] peaks = ExpressionCapture.Deserialize(PlayerPrefs.GetString(FacePeaksKey, string.Empty));
+            if (peaks != null) ExpressionCapture.ApplyPeaks(peaks, _calibration.Data);
+        }
+
+        // ---- Microphone lip sync ------------------------------------------------------------------
+
+        private const string MicOnKey = "AvaTrack.MicLipSync", MicDeviceKey = "AvaTrack.MicDevice",
+            MicGainKey = "AvaTrack.MicGain", MicGateKey = "AvaTrack.MicGate";
+        private ULipSyncAudioSource _mic;
+
+        public bool MicLipSync
+        {
+            get => PlayerPrefs.GetInt(MicOnKey, 1) == 1;
+            set
+            {
+                PlayerPrefs.SetInt(MicOnKey, value ? 1 : 0);
+                if (_router == null) return;
+                if (value) { ILipSyncSource m = StartMic(); _router.LipSyncMode = m != null ? LipSyncBlendMode.VowelBlend : LipSyncBlendMode.Disabled; }
+                else { _router.LipSyncMode = LipSyncBlendMode.Disabled; StopMic(); }
+                Changed?.Invoke();
+            }
+        }
+
+        public string[] MicDevices => ULipSyncAudioSource.DeviceNames();
+        public int MicDeviceIndex
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetInt(MicDeviceKey, 0), 0, Mathf.Max(0, MicDevices.Length - 1));
+            set { PlayerPrefs.SetInt(MicDeviceKey, value); if (_mic != null) { _mic.SetDevice(value); } }
+        }
+        public float MicGain { get => PlayerPrefs.GetFloat(MicGainKey, 1f); set { PlayerPrefs.SetFloat(MicGainKey, value); if (_mic != null) _mic.Sensitivity = value; } }
+        public float MicGate { get => PlayerPrefs.GetFloat(MicGateKey, 0.05f); set { PlayerPrefs.SetFloat(MicGateKey, value); if (_mic != null) _mic.Gate = value; } }
+        public float MicLevel => _mic != null && _mic.IsRunning ? _mic.Level : 0f;
+        public bool MicRunning => _mic != null && _mic.IsRunning;
+
+        private ILipSyncSource StartMic()
+        {
+            if (!MicLipSync || MicDevices.Length == 0) return null;
+            if (_mic == null) _mic = FindFirstObjectByType<ULipSyncAudioSource>();
+            if (_mic == null)
+            {
+                var go = new GameObject("Lip Sync");
+                go.AddComponent<AudioSource>();
+                var micComp = go.AddComponent<uLipSync.uLipSyncMicrophone>();
+                micComp.isAutoStart = false;
+                go.AddComponent<uLipSync.uLipSync>().outputSoundGain = 0f;
+                _mic = go.AddComponent<ULipSyncAudioSource>();
+            }
+            try
+            {
+                _mic.SetDevice(MicDeviceIndex);
+                _mic.Sensitivity = MicGain;
+                _mic.Gate = MicGate;
+                _mic.StartSource();
+                return _mic;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[StudioSession] Mic lip sync unavailable: " + ex.Message);
+                return null;
+            }
+        }
+
+        private void StopMic()
+        {
+            if (_mic != null && _mic.IsRunning) _mic.StopSource();
         }
 
         /// <summary>1-click calibrate: hold a neutral pose for 3 seconds.</summary>
@@ -892,6 +1021,8 @@ namespace AvaTrack.UI.Studio
         private void Update()
         {
             EnsureLook();
+            FinishExpressionCaptureIfDone();
+            Hotkeys.Tick(this);
             if (_viewSaveAt > 0f && Time.realtimeSinceStartup >= _viewSaveAt)
             {
                 SaveView();
