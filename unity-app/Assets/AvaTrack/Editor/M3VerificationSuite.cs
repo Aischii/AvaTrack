@@ -551,8 +551,8 @@ namespace AvaTrack.Editor
             Rect box = new Rect(10, 20, 200, 100);
             Vector2 plain = CameraPreviewWindow.ToPanel(new Vector2(0.25f, 0.1f), box, false);
             Vector2 mirrored = CameraPreviewWindow.ToPanel(new Vector2(0.25f, 0.1f), box, true);
-            Check(Mathf.Approximately(plain.x, 60f) && Mathf.Approximately(plain.y, 110f)
-                  && Mathf.Approximately(mirrored.x, 160f) && Mathf.Approximately(mirrored.y, 110f),
+            Check(Mathf.Approximately(plain.x, 60f) && Mathf.Approximately(plain.y, 30f)
+                  && Mathf.Approximately(mirrored.x, 160f) && Mathf.Approximately(mirrored.y, 30f),
                 "overlay points map onto the picture, mirrored with the video");
 
             var overlay = new AvaTrack.Tracking.MediaPipe.TrackingOverlay();

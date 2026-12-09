@@ -232,7 +232,8 @@ namespace AvaTrack.UI.Studio
         private string BuildStatus(MediaPipeTrackingSource cam, WebCamTexture tex, bool hasVideo)
         {
             if (!hasVideo) return string.Empty;
-            string size = $"{tex.width}×{tex.height} · {_cameraFps:F0} fps";
+            float camFps = cam.IsRunning ? cam.CameraFps : _cameraFps;
+            string size = $"{tex.width}×{tex.height} · camera {camFps:F0} fps · app {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):F0} fps";
             if (!cam.IsRunning) return size + " · tracking off";
             double now = Time.realtimeSinceStartupAsDouble;
             string Mark(bool ok) => ok ? "✓" : "✗";
@@ -258,13 +259,13 @@ namespace AvaTrack.UI.Studio
         }
 
         /// <summary>
-        /// Maps a MediaPipe image point onto the preview. MediaPipe reads the webcam buffer bottom row first,
-        /// so its y runs up the picture as Unity shows it; mirroring flips x like the video.
+        /// Maps a MediaPipe image point onto the preview. Frames reach MediaPipe upright (top row first),
+        /// so y runs down the picture; mirroring flips x like the video.
         /// </summary>
         public static Vector2 ToPanel(Vector2 point, Rect content, bool mirror)
         {
             float x = mirror ? 1f - point.x : point.x;
-            float y = 1f - point.y;
+            float y = point.y;
             return new Vector2(content.x + x * content.width, content.y + y * content.height);
         }
 

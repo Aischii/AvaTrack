@@ -726,6 +726,9 @@ namespace AvaTrack.UI.Studio
                 LogEvent("stats", new
                 {
                     appFps = Mathf.RoundToInt(1f / Mathf.Max(1e-4f, Time.smoothDeltaTime)),
+                    cameraFps = _webcam != null ? Mathf.RoundToInt(_webcam.CameraFps) : 0,
+                    cameraSize = _webcam != null && _webcam.PreviewTexture != null ? $"{_webcam.PreviewTexture.width}x{_webcam.PreviewTexture.height}" : "",
+                    syncReadback = _webcam != null && _webcam.UsingSyncReadback,
                     faceHz = f / span,
                     poseHz = p / span,
                     handHz = h / span,

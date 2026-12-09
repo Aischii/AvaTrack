@@ -264,6 +264,15 @@ namespace AvaTrack.Tracking.MediaPipe
                 return;
             }
 
+            _camFrames++;
+            double nowCam = Time.realtimeSinceStartupAsDouble;
+            if (nowCam - _camClock >= 1.0)
+            {
+                CameraFps = (float)(_camFrames / (nowCam - _camClock));
+                _camFrames = 0;
+                _camClock = nowCam;
+            }
+
             int w = _webCamTexture.width;
             int h = _webCamTexture.height;
             if (w <= 16 || h <= 16)
@@ -275,13 +284,19 @@ namespace AvaTrack.Tracking.MediaPipe
             long tsMs = Math.Max(_lastFrameTimestampMs + 1, (long)(Time.realtimeSinceStartupAsDouble * 1000.0));
             _lastFrameTimestampMs = tsMs;
 
+            // Copy into a plain RGBA texture on the GPU, turning the image upright on the way. The webcam's own
+            // texture can be in a YUV format that GPU readback rejects, and Unity stores it bottom row first,
+            // while MediaPipe expects the top row first (an upside-down face is not detected at all).
+            if (_readbackPending && _asyncReadback) return; // previous frame still on its way back; drop this one
+            RenderTexture upright = BlitUpright(w, h);
+
             if (_asyncReadback && SystemInfo.supportsAsyncGPUReadback)
             {
-                if (_readbackPending) return; // the previous frame is still on its way back; drop this one
                 _readbackPending = true;
-                AsyncGPUReadback.Request(_webCamTexture, 0, TextureFormat.RGBA32, req =>
+                AsyncGPUReadback.Request(upright, 0, TextureFormat.RGBA32, req =>
                 {
                     _readbackPending = false;
+                    if (req.hasError && _isRunning) { _asyncReadback = false; return; }
                     if (!_isRunning || req.hasError || req.width != _ringWidth || req.height != _ringHeight) return;
                     NativeArray<byte> slot = NextSlot();
                     NativeArray<byte> data = req.GetData<byte>();
@@ -294,9 +309,10 @@ namespace AvaTrack.Tracking.MediaPipe
 
             // Fallback: synchronous copy on the main thread.
             EnsureFrameTexture(w, h);
-            _webCamTexture.GetPixels32(_pixelBuffer);
-            _frameTexture.SetPixels32(_pixelBuffer);
-            _frameTexture.Apply(false);
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = upright;
+            _frameTexture.ReadPixels(new UnityEngine.Rect(0, 0, w, h), 0, 0, false);
+            RenderTexture.active = previous;
             NativeArray<byte> buffer = NextSlot();
             NativeArray<byte> raw = _frameTexture.GetRawTextureData<byte>();
             if (raw.Length == buffer.Length) buffer.CopyFrom(raw);
@@ -324,6 +340,32 @@ namespace AvaTrack.Tracking.MediaPipe
                 using var handImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, pixels);
                 _handLandmarker.DetectAsync(handImg, tsMs);
             }
+        }
+
+        private RenderTexture _upright;
+        private int _camFrames;
+        private double _camClock;
+
+        /// <summary>Frames per second the webcam actually delivers.</summary>
+        public float CameraFps { get; private set; }
+
+        /// <summary>True when GPU readback failed and frames are copied on the main thread instead.</summary>
+        public bool UsingSyncReadback => !_asyncReadback;
+
+        /// <summary>True when the frames sent to MediaPipe were flipped to top-row-first.</summary>
+        public bool FlipsVertically => _webCamTexture != null && !_webCamTexture.videoVerticallyMirrored;
+
+        private RenderTexture BlitUpright(int w, int h)
+        {
+            if (_upright == null || _upright.width != w || _upright.height != h)
+            {
+                if (_upright != null) { _upright.Release(); Destroy(_upright); }
+                _upright = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "AvaTrack.WebcamUpright" };
+                _upright.Create();
+            }
+            if (FlipsVertically) Graphics.Blit(_webCamTexture, _upright, new Vector2(1f, -1f), new Vector2(0f, 1f));
+            else Graphics.Blit(_webCamTexture, _upright);
+            return _upright;
         }
 
         private NativeArray<byte> NextSlot()
@@ -555,6 +597,12 @@ namespace AvaTrack.Tracking.MediaPipe
             {
                 Destroy(_frameTexture);
                 _frameTexture = null;
+            }
+            if (_upright != null)
+            {
+                _upright.Release();
+                Destroy(_upright);
+                _upright = null;
             }
         }
 
