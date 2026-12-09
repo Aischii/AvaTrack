@@ -153,6 +153,15 @@ namespace AvaTrack.UI.Studio
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
+            var faceStrength = _root.Q<Slider>("face-strength");
+            if (faceStrength != null)
+            {
+                faceStrength.SetValueWithoutNotify(_session != null ? _session.FaceStrength * 100f : 100f);
+                faceStrength.RegisterValueChangedCallback(e =>
+                {
+                    if (_session != null) _session.FaceStrength = e.newValue / 100f;
+                });
+            }
             var mirror = _root.Q<Toggle>("mirror-toggle");
             if (mirror != null)
             {

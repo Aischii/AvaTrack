@@ -67,6 +67,7 @@ namespace AvaTrack.Editor
             StabilizerChecks();
             AssemblerChecks();
             OrientationChecks();
+            FaceShapingChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -151,6 +152,29 @@ namespace AvaTrack.Editor
                     : handBody.RightHand.IsTracked && !handBody.LeftHand.IsTracked;
                 Check(sideOk, $"{m}: the person's right hand drives the avatar's {(mirror ? "left" : "right")} hand");
             }
+        }
+
+        private static void FaceShapingChecks()
+        {
+            Check(FaceShaping.Shape(0.05f, 1f) == 0f && FaceShaping.Shape(1f, 1f) > 0.999f
+                  && FaceShaping.Shape(0.3f, 1f) < 0.3f * 0.85f,
+                $"webcam expressions: rest reads 0, small values softened ({FaceShaping.Shape(0.3f, 1f):F2} for 0.30), full still 100%");
+            Check(Mathf.Abs(FaceShaping.Shape(1f, 0.6f) - 0.6f) < 1e-4f, "face strength scales expressions");
+
+            // Quick calibration records the resting face as zero.
+            var cal = new AvaTrack.Tracking.Calibration.CalibrationController();
+            var rest = new UnifiedFaceFrame { IsValid = true };
+            rest.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] = 0.35f;
+            cal.BeginQuickCalibration(0.0, 1f);
+            for (int i = 0; i <= 40; i++) cal.SampleQuickCalibration(rest, null, i * 0.03);
+            var live = new UnifiedFaceFrame { IsValid = true };
+            live.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] = 0.35f;
+            cal.ApplyCalibration(live, null);
+            float atRest = live.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft];
+            live.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] = 1f;
+            cal.ApplyCalibration(live, null);
+            Check(atRest < 0.01f && live.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] > 0.99f,
+                $"quick calibration zeroes a resting squint ({atRest:F2}) and keeps a full blink");
         }
 
         private static float[] MatrixValues(Matrix4x4 m)

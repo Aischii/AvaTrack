@@ -111,6 +111,8 @@
             <ui:DropdownField name="motion-style" />
             <ui:Label text="RESPONSIVENESS" class="section-label" />
             <ui:DropdownField name="responsiveness" />
+            <ui:Label text="FACE STRENGTH" class="section-label" />
+            <ui:Slider name="face-strength" low-value="50" high-value="150" value="100" show-input-field="true" tooltip="How strongly webcam expressions reach the avatar. Lower it if eyes or mouth move too much." />
             <ui:VisualElement class="advanced-only">
                 <ui:Label text="ADVANCED" class="section-label" />
                 <ui:Toggle name="mirror-toggle" label="Mirror webcam" />

@@ -74,6 +74,9 @@ namespace AvaTrack.Tracking.Fusion
 
         public bool UseDeadZone { get; set; } = true;
 
+        /// <summary>Webcam expression strength (1 = full); see FaceShaping. iPhone faces are left as they are.</summary>
+        public float FaceStrength { get; set; } = 1f;
+
         private ResponsivenessPreset _responsiveness = ResponsivenessPreset.Snappy;
         private double _lastIphonePacketTime = -999.0;
         private double _lastIphoneStampSeen = -999.0;
@@ -147,6 +150,8 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             _calibration.ApplyCalibration(_rawFace, _rawBody);
+            bool webcamFace = ActiveMode == TrackingSourceMode.WebcamOnly || IsUsingIPhoneFailover;
+            if (hasFace && webcamFace) FaceShaping.Apply(_rawFace.Blendshapes, FaceStrength);
             ApplyLipSyncBlend(_rawFace);
             ApplyMotionStyle(_rawFace, _rawBody);
 

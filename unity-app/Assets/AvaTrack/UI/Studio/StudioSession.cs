@@ -326,8 +326,11 @@ namespace AvaTrack.UI.Studio
                     MotionStyle = _motionStyle,
                     Responsiveness = _responsiveness,
                     IsAwayModeActive = _away,
+                    FaceStrength = FaceStrength,
                 };
 
+                _autoCalibrateAt = -1f;
+                _autoCalibratePending = true;
                 SetStatus(mode == TrackingSourceMode.WebcamOnly
                     ? "Webcam tracking started"
                     : $"Tracking started — point iFacialMocap at {IPhoneEndpoint}", false);
@@ -420,6 +423,24 @@ namespace AvaTrack.UI.Studio
             {
                 if (_webcam != null) _webcam.MirrorTracking = value;
                 Changed?.Invoke();
+            }
+        }
+
+        // ---- Face strength --------------------------------------------------------------------
+
+        private const string FaceStrengthKey = "AvaTrack.FaceStrength";
+        private bool _autoCalibratePending;
+        private float _autoCalibrateAt = -1f;
+
+        /// <summary>Webcam expression strength, 0.5–1.5 (remembered).</summary>
+        public float FaceStrength
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetFloat(FaceStrengthKey, 1f), 0.5f, 1.5f);
+            set
+            {
+                value = Mathf.Clamp(value, 0.5f, 1.5f);
+                PlayerPrefs.SetFloat(FaceStrengthKey, value);
+                if (_router != null) _router.FaceStrength = value;
             }
         }
 
@@ -758,6 +779,18 @@ namespace AvaTrack.UI.Studio
             {
                 UpdateDebugLog();
                 return;
+            }
+
+            // Quick calibration on every start, once frames have been flowing for a moment.
+            if (_autoCalibratePending && IsReceivingTracking)
+            {
+                if (_autoCalibrateAt < 0f) _autoCalibrateAt = Time.realtimeSinceStartup + 1f;
+                else if (Time.realtimeSinceStartup >= _autoCalibrateAt)
+                {
+                    _autoCalibratePending = false;
+                    Calibrate();
+                    SetStatus("Calibrating — sit naturally, relax your face and look at the camera (3 s)", false);
+                }
             }
 
             bool wasCalibrating = _calibration.IsQuickCalibrating;

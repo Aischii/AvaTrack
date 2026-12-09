@@ -97,6 +97,8 @@ namespace AvaTrack.Tracking.Calibration
                         Data.ObservedFaceMax[i] = 1f;
                     }
                 }
+                // The resting face is now the zero point (a relaxed squint or parted lips read as 0).
+                Data.HasFaceCalibration = true;
 
                 IsQuickCalibrating = false;
                 CalibrationProgress01 = 1f;
