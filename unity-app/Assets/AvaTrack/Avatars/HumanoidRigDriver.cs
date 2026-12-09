@@ -151,25 +151,44 @@ namespace AvaTrack.Avatars
 
             Vector3 forward = ToWorld(hand.WristRotation * Vector3.forward);
             Vector3 palmUp = ToWorld(hand.WristRotation * Vector3.up);
+            Transform forearm = GetBone(isRight ? HumanBodyBones.RightLowerArm : HumanBodyBones.LeftLowerArm);
+            if (middle == null) return;
 
-            // 1. Point the hand at the middle knuckle.
-            if (middle != null) Aim(HumanBodyBones.RightHand + 0, handBone, middle, forward, weight);
+            // 1. Point the hand at the middle knuckle, find how far the palm must roll.
+            Aim(HumanBodyBones.RightHand, handBone, middle, forward, weight);
+            float roll = PalmRoll(isRight, handBone, middle, index, little, palmUp) * weight;
 
-            // 2. Roll around that axis so the palm faces the same way (same palm formula as the solver).
-            if (index != null && little != null && middle != null)
+            // 2. A real forearm does most of a palm turn (both forearm bones rotate): give it 60%, then re-aim.
+            if (forearm != null && Mathf.Abs(roll) > 0.01f)
+            {
+                Vector3 forearmAxis = (handBone.position - forearm.position).normalized;
+                forearm.rotation = Quaternion.AngleAxis(Mathf.Clamp(roll * ForearmTwistShare, -100f, 100f), forearmAxis) * forearm.rotation;
+                Aim(HumanBodyBones.RightHand, handBone, middle, forward, weight);
+                roll = PalmRoll(isRight, handBone, middle, index, little, palmUp) * weight;
+            }
+
+            // 3. The hand rolls the rest.
+            if (Mathf.Abs(roll) > 0.01f)
             {
                 Vector3 axis = (middle.position - handBone.position).normalized;
-                Vector3 across = index.position - little.position;
-                Vector3 normal = Vector3.Cross(axis, across);
-                if (isRight) normal = -normal;
-                Vector3 have = Vector3.ProjectOnPlane(normal, axis);
-                Vector3 want = Vector3.ProjectOnPlane(palmUp, axis);
-                if (have.sqrMagnitude > 1e-8f && want.sqrMagnitude > 1e-8f)
-                {
-                    float angle = Vector3.SignedAngle(have, want, axis) * weight;
-                    handBone.rotation = Quaternion.AngleAxis(angle, axis) * handBone.rotation;
-                }
+                handBone.rotation = Quaternion.AngleAxis(roll, axis) * handBone.rotation;
             }
+        }
+
+        /// <summary>Share of a palm turn taken by the forearm twist.</summary>
+        public const float ForearmTwistShare = 0.6f;
+
+        /// <summary>Signed roll (degrees) around the hand's pointing axis that makes its palm face <paramref name="palmUp"/>.</summary>
+        private static float PalmRoll(bool isRight, Transform handBone, Transform middle, Transform index, Transform little, Vector3 palmUp)
+        {
+            if (index == null || little == null) return 0f;
+            Vector3 axis = (middle.position - handBone.position).normalized;
+            Vector3 normal = Vector3.Cross(axis, index.position - little.position);
+            if (isRight) normal = -normal;
+            Vector3 have = Vector3.ProjectOnPlane(normal, axis);
+            Vector3 want = Vector3.ProjectOnPlane(palmUp, axis);
+            if (have.sqrMagnitude < 1e-8f || want.sqrMagnitude < 1e-8f) return 0f;
+            return Vector3.SignedAngle(have, want, axis);
         }
 
         private void AimFingers(bool isRight, HandPoseFrame hand, float weight)

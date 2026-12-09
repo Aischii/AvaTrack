@@ -70,6 +70,7 @@ namespace AvaTrack.Editor
             FaceShapingChecks();
             HandArmChecks();
             VisemeChecks();
+            InterpolationChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -181,6 +182,30 @@ namespace AvaTrack.Editor
         }
 
         /// <summary>Elbows out of frame, right hand raised beside the face: the arm comes from the hand.</summary>
+        /// <summary>15 fps camera, 120 fps app: the head steps 6 deg per camera frame; output should glide.</summary>
+        private static void InterpolationChecks()
+        {
+            var interp = new FrameInterpolator();
+            var frame = new UnifiedFaceFrame { IsValid = true };
+            const double cam = 1.0 / 15.0, app = 1.0 / 120.0;
+            float maxStep = 0f, prevYaw = 0f, lagAtNext = 0f;
+            int ticks = 0;
+            for (double t = 0; t < 2.0; t += app, ticks++)
+            {
+                int sample = (int)(t / cam);
+                float target = sample * 6f;
+                frame.HeadRotation = Quaternion.Euler(0f, target, 0f);
+                interp.Face(frame, sample * cam, t);
+                float yaw = frame.HeadRotation.eulerAngles.y;
+                if (ticks > 30) maxStep = Mathf.Max(maxStep, Mathf.Abs(Mathf.DeltaAngle(prevYaw, yaw)));
+                // Just before the next sample arrives, the output should have caught up with the current one.
+                if (t > 1.0 && ((t + app) / cam) % 1.0 < app / cam) lagAtNext = Mathf.Max(lagAtNext, Mathf.Abs(Mathf.DeltaAngle(yaw, target)));
+                prevYaw = yaw;
+            }
+            Check(maxStep < 6f * 0.3f, $"output glides between 15 fps samples (largest step per app frame {maxStep:F2} deg, camera step 6 deg)");
+            Check(lagAtNext < 1.0f, $"and catches up within one camera frame ({lagAtNext:F2} deg behind when the next sample lands)");
+        }
+
         private static void VisemeChecks()
         {
             UnifiedFaceFrame F(params (ArkitBlendshape s, float v)[] w)

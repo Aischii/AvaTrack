@@ -74,6 +74,9 @@ namespace AvaTrack.Tracking.Fusion
 
         public bool UseDeadZone { get; set; } = true;
 
+        /// <summary>Glides output between camera samples (see FrameInterpolator).</summary>
+        public FrameInterpolator Interpolator { get; } = new FrameInterpolator();
+
         /// <summary>Webcam expression strength (1 = full); see FaceShaping. iPhone faces are left as they are.</summary>
         public float FaceStrength { get; set; } = 1f;
 
@@ -175,6 +178,14 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             _awayMode.Apply(currentTimeSeconds, hasFace || hasBody, _lastAnyTrackingTime, outFace, outBody);
+
+            if (outFace != null && hasFace) Interpolator.Face(outFace, _rawFace.TimestampSeconds, currentTimeSeconds);
+            if (outBody != null && hasBody)
+            {
+                double stamp = Math.Max(_rawBody.TimestampSeconds,
+                    Math.Max(_rawBody.LeftHand.TimestampSeconds, _rawBody.RightHand.TimestampSeconds));
+                Interpolator.Body(outBody, stamp, currentTimeSeconds);
+            }
         }
 
         private bool ResolveFaceSource(double currentTimeSeconds)

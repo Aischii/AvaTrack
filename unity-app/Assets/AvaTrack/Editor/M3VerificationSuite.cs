@@ -552,6 +552,22 @@ namespace AvaTrack.Editor
                     $"hand and fingers aim along tracked directions (hand {handOff:F1}, finger {fingerOff:F1} deg off)");
             }
             Check(Quaternion.Angle(handBefore, hand.localRotation) > 5f, "tracked hands reach the avatar through the host (wrist turns)");
+
+            // Palm turned 90 deg (hand still pointing up): the forearm takes most of the twist, the palm still lands.
+            Quaternion forearmBefore = lower.localRotation;
+            frame.LeftHand.WristRotation = Quaternion.LookRotation(Vector3.up, Vector3.left);
+            avatar.ApplyUpperBody(frame);
+            float forearmTwist = Quaternion.Angle(forearmBefore, lower.localRotation);
+            Transform idx = B(HumanBodyBones.LeftIndexProximal), lit = B(HumanBodyBones.LeftLittleProximal);
+            float palmOff = 0f;
+            if (idx != null && lit != null && middle != null)
+            {
+                Vector3 axis = (middle.position - hand.position).normalized;
+                Vector3 normal = Vector3.Cross(axis, idx.position - lit.position);
+                palmOff = Vector3.Angle(Vector3.ProjectOnPlane(Local(normal), Local(axis)), Vector3.ProjectOnPlane(Vector3.left, Local(axis)));
+            }
+            Check(forearmTwist > 30f && palmOff < 8f,
+                $"turning the palm twists the forearm ({forearmTwist:F0} deg) and the palm lands ({palmOff:F1} deg off)");
             avatar.ResetToDefaultPose();
         }
 
