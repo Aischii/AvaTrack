@@ -432,7 +432,11 @@ namespace AvaTrack.Editor
 
             VrmExpressionWeights weights = ArkitToVrmExpression.Synthesize(frame);
 
-            AssertTrue(ArkitToVrcDefault.TryGetWeight("A", weights, out float vowel), "Stock 'A' should resolve.");
+            // Vowels share one mouth (a wide smile pulls toward E/I), so check 'A' on an open, unsmiling mouth.
+            var open = new UnifiedFaceFrame();
+            open.SetWeight(ArkitBlendshape.JawOpen, 1f);
+            VrmExpressionWeights openWeights = ArkitToVrmExpression.Synthesize(open);
+            AssertTrue(ArkitToVrcDefault.TryGetWeight("A", openWeights, out float vowel), "Stock 'A' should resolve.");
             AssertTrue(vowel > 0.7f, $"'A' should follow jaw open, got {vowel}.");
 
             AssertTrue(ArkitToVrcDefault.TryGetWeight("Blink_R", weights, out float blinkR), "Stock 'Blink_R' should resolve.");
@@ -441,7 +445,7 @@ namespace AvaTrack.Editor
             AssertTrue(ArkitToVrcDefault.TryGetWeight("Joy", weights, out float joy), "Stock 'Joy' should resolve.");
             AssertTrue(joy > 0.6f, $"'Joy' should follow the smile, got {joy}.");
 
-            AssertTrue(ArkitToVrcDefault.TryGetWeight("vrc.v_aa", weights, out float viseme), "VRChat viseme 'vrc.v_aa' should resolve.");
+            AssertTrue(ArkitToVrcDefault.TryGetWeight("vrc.v_aa", openWeights, out float viseme), "VRChat viseme 'vrc.v_aa' should resolve.");
             AssertTrue(viseme > 0.7f, $"Viseme aa should follow jaw open, got {viseme}.");
 
             AssertFalse(ArkitToVrcDefault.TryGetWeight("NotARealShape", weights, out _),

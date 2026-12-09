@@ -22,7 +22,11 @@ namespace AvaTrack.Avatars
         private readonly GameObject _root;
         private readonly AvaTrackManifest _manifest;
         private readonly FaceTierDetection _detection;
-        private readonly FaceTrackingCapability _supportedTiers;
+        private FaceTrackingCapability _supportedTiers;
+        private readonly VrcftDriver _vrcft = new VrcftDriver();
+
+        /// <summary>VRCFT mode driver (FT/v2 animator parameters or Unified Expressions blendshapes).</summary>
+        public VrcftDriver Vrcft => _vrcft;
         private readonly HumanoidRigDriver _rig;
         private readonly AvaTrackSpringBoneRig _springRig;
         private readonly Animator _animator;
@@ -74,6 +78,12 @@ namespace AvaTrack.Avatars
             CacheAnimatorParameters();
             BuildFaceSlots();
             BuildExpressionCatalog();
+            _vrcft.Bind(instance, _animator);
+            if (_vrcft.UsesParameters || _vrcft.ShapeCount >= 8)
+            {
+                _supportedTiers |= FaceTrackingCapability.Vrcft;
+                _activeFaceTier = ResolveDefaultTier(_supportedTiers);
+            }
 
             _springRig = AvaTrackSpringBoneRig.Build(
                 instance.transform,
@@ -152,6 +162,13 @@ namespace AvaTrack.Avatars
             if (UsesDirectBlendshapes)
             {
                 ApplyDirectBlendshapes(_rangedFrame);
+                return;
+            }
+
+            if (_activeFaceTier == FaceTrackingCapability.Vrcft && _vrcft.HasAnything)
+            {
+                _vrcft.Apply(_rangedFrame);
+                if (_rig.HasHumanoid) _rig.ApplyEyeGaze(_rangedFrame);
                 return;
             }
 

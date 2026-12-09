@@ -103,9 +103,59 @@ namespace AvaTrack.UI.Studio
             _webcam = webcam;
         }
 
+        /// <summary>Lighting and toon-material look (Look card).</summary>
+        public StudioLook Look { get; } = new StudioLook();
+        private bool _lookReady;
+
+        /// <summary>Creates the look lights once (safe to call repeatedly).</summary>
+        public void EnsureLook()
+        {
+            if (_lookReady) return;
+            _lookReady = true;
+            Look.Setup();
+        }
+
         // ---- Avatar ---------------------------------------------------------------------------
 
         /// <summary>Human-readable face tier for the setup checklist badge.</summary>
+        /// <summary>Face mode choices: profile value and label.</summary>
+        public static readonly string[] FaceModeValues = { "Auto", "VrmDefault", "PerfectSync", "Vrcft" };
+        public static readonly string[] FaceModeLabels = { "Auto (detected)", "Standard", "Perfect Sync (ARKit 52)", "VRCFT (Unified Expressions)" };
+
+        public int FaceModeIndex
+        {
+            get
+            {
+                if (!HasAvatar || _host.Profile == null) return 0;
+                return Mathf.Max(0, System.Array.FindIndex(FaceModeValues, v => string.Equals(v, _host.Profile.faceMapping.modeOverride, System.StringComparison.OrdinalIgnoreCase)));
+            }
+        }
+
+        /// <summary>Forces a face mode for this avatar (saved). A mode the avatar can't do falls back to the detected one.</summary>
+        public void SetFaceMode(int index)
+        {
+            if (!HasAvatar || _host.Profile == null) return;
+            _host.Profile.faceMapping.modeOverride = FaceModeValues[Mathf.Clamp(index, 0, FaceModeValues.Length - 1)];
+            _host.ApplyProfile();
+            _host.SaveProfile();
+            Changed?.Invoke();
+        }
+
+        /// <summary>What the avatar supports, e.g. "Standard · Perfect Sync · VRCFT".</summary>
+        public string SupportedFaceModes
+        {
+            get
+            {
+                if (!HasAvatar) return string.Empty;
+                FaceTrackingCapability t = _host.Current.SupportedFaceTiers;
+                var parts = new System.Collections.Generic.List<string>();
+                if ((t & FaceTrackingCapability.VrmDefault) != 0) parts.Add("Standard");
+                if ((t & FaceTrackingCapability.PerfectSync) != 0) parts.Add("Perfect Sync");
+                if ((t & FaceTrackingCapability.Vrcft) != 0) parts.Add("VRCFT");
+                return string.Join(" · ", parts);
+            }
+        }
+
         public string FaceTierLabel
         {
             get
@@ -202,6 +252,8 @@ namespace AvaTrack.UI.Studio
             {
                 await _host.LoadAsync(path);
                 AvatarPath = path;
+                EnsureLook();
+                Look.OnAvatarLoaded(_host.Current?.RootObject);
                 RememberRecent(path);
                 if (CameraController == null || !CameraController.TryRestore(_host.Profile?.camera))
                 {
@@ -824,6 +876,7 @@ namespace AvaTrack.UI.Studio
 
         private void Update()
         {
+            EnsureLook();
             if (_viewSaveAt > 0f && Time.realtimeSinceStartup >= _viewSaveAt)
             {
                 SaveView();

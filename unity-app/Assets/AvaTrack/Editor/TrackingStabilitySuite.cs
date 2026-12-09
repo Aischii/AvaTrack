@@ -73,6 +73,7 @@ namespace AvaTrack.Editor
             InterpolationChecks();
             TrackingFeelChecks();
             FaceKitChecks();
+            VrcftChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -198,6 +199,72 @@ namespace AvaTrack.Editor
             k[FaceKit.LIris] = new Vector3(lc + irisDx * leftWidth / 2, y + irisDy * leftWidth / 2, 0);
             k[FaceKit.Nose] = new Vector3(0.5f, 0.47f, -0.05f); k[FaceKit.Chin] = new Vector3(0.5f, 0.6f, 0); k[FaceKit.Forehead] = new Vector3(0.5f, 0.28f, 0);
             return k;
+        }
+
+        private static void VrcftChecks()
+        {
+            var face = new UnifiedFaceFrame();
+            face.SetWeight(ArkitBlendshape.JawOpen, 0.6f);
+            face.SetWeight(ArkitBlendshape.EyeBlinkLeft, 1f);
+            face.SetWeight(ArkitBlendshape.EyeLookInLeft, 0.5f);
+            face.SetWeight(ArkitBlendshape.MouthSmileLeft, 0.8f);
+            face.SetWeight(ArkitBlendshape.MouthLeft, 0.4f);
+            var v = new Dictionary<string, float>();
+            AvaTrack.Core.Avatars.UnifiedExpressions.Compute(face, v);
+            Check(Mathf.Approximately(v["JawOpen"], 0.6f) && Mathf.Approximately(v["EyeClosedLeft"], 1f) && Mathf.Approximately(v["EyeLidLeft"], 0f)
+                  && Mathf.Approximately(v["EyeLidRight"], 0.75f) && Mathf.Approximately(v["EyeLeftX"], 0.5f)
+                  && Mathf.Approximately(v["MouthCornerPullLeft"], 0.8f) && Mathf.Approximately(v["MouthX"], -0.4f),
+                "ARKit → Unified Expressions: jaw, closed eye lid 0 / open 0.75, gaze X, corner pull, mouth X");
+            Check(AvaTrack.Core.Avatars.UnifiedExpressions.ParameterKey("FT/v2/JawOpen") == "JawOpen"
+                  && AvaTrack.Core.Avatars.UnifiedExpressions.ParameterKey("OSCm/Proxy/FT/v2/EyeLidLeft") == "EyeLidLeft"
+                  && AvaTrack.Core.Avatars.UnifiedExpressions.ParameterKey("GestureLeft") == null,
+                "VRCFT parameter names resolve with any prefix up to v2/");
+            Check(AvaTrack.Core.Avatars.UnifiedExpressions.BinaryBit(0.8f, 4, 4) && !AvaTrack.Core.Avatars.UnifiedExpressions.BinaryBit(0.8f, 1, 4)
+                  && AvaTrack.Core.Avatars.UnifiedExpressions.BinaryBit(0.8f, 8, 4),
+                "binary parameters: 0.8 in 4 bits = 12 = bits 4 and 8");
+
+            // A synthetic avatar: FX animator with float + binary FT/v2 params, and a face mesh with UE shapes.
+            var root = new GameObject("VrcftTest");
+            try
+            {
+                var controller = new UnityEditor.Animations.AnimatorController();
+                controller.AddLayer("Base");
+                controller.AddParameter("FT/v2/JawOpen", AnimatorControllerParameterType.Float);
+                controller.AddParameter("FT/v2/EyeLidLeft", AnimatorControllerParameterType.Float);
+                foreach (int b in new[] { 1, 2, 4, 8 }) controller.AddParameter("FT/v2/MouthSmileLeft" + b, AnimatorControllerParameterType.Bool);
+                controller.AddParameter("FT/v2/MouthXNegative", AnimatorControllerParameterType.Bool);
+                controller.AddParameter("FT/v2/MouthX1", AnimatorControllerParameterType.Bool);
+                controller.AddParameter("EyeTrackingActive", AnimatorControllerParameterType.Bool);
+                var animator = root.AddComponent<Animator>();
+                animator.runtimeAnimatorController = controller;
+                animator.Rebind();
+                var driver = new AvaTrack.Avatars.VrcftDriver();
+                driver.Bind(root, animator);
+                driver.Apply(face);
+                Check(driver.UsesParameters && Mathf.Approximately(animator.GetFloat("FT/v2/JawOpen"), 0.6f)
+                      && Mathf.Approximately(animator.GetFloat("FT/v2/EyeLidLeft"), 0f)
+                      && animator.GetBool("FT/v2/MouthSmileLeft4") && animator.GetBool("FT/v2/MouthSmileLeft8") && !animator.GetBool("FT/v2/MouthSmileLeft1")
+                      && animator.GetBool("FT/v2/MouthXNegative") && animator.GetBool("EyeTrackingActive"),
+                    $"VRCFT mode sets the avatar's FT/v2 float and binary parameters ({driver.ParameterCount} found)");
+
+                var meshGo = new GameObject("Body");
+                meshGo.transform.SetParent(root.transform);
+                var smr = meshGo.AddComponent<SkinnedMeshRenderer>();
+                var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+                foreach (string n in new[] { "JawOpen", "EyeClosedLeft", "MouthCornerPullLeft", "MouthUpperLeft" })
+                    mesh.AddBlendShapeFrame(n, 100f, new Vector3[3], null, null);
+                smr.sharedMesh = mesh;
+                var shapes = new AvaTrack.Avatars.VrcftDriver();
+                shapes.Bind(root, null);
+                shapes.Apply(face);
+                Check(!shapes.UsesParameters && shapes.ShapeCount == 4 && Mathf.Approximately(smr.GetBlendShapeWeight(1), 100f)
+                      && Mathf.Approximately(smr.GetBlendShapeWeight(2), 80f) && Mathf.Approximately(smr.GetBlendShapeWeight(3), 40f),
+                    "without VRCFT parameters, Unified Expressions blendshapes are written directly");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
         }
 
         private static void FaceKitChecks()

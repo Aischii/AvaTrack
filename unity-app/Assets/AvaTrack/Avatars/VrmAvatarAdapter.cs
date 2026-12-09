@@ -24,7 +24,11 @@ namespace AvaTrack.Avatars
         private readonly string _avatarKey;
         private readonly AvatarFormatKind _formatKind;
         private readonly FaceTierDetection _detection;
-        private readonly FaceTrackingCapability _supportedTiers;
+        private FaceTrackingCapability _supportedTiers;
+        private readonly VrcftDriver _vrcft = new VrcftDriver();
+
+        /// <summary>VRCFT mode driver (Unified Expressions blendshapes on the face mesh).</summary>
+        public VrcftDriver Vrcft => _vrcft;
 
         private readonly SkinnedMeshRenderer _primaryFaceMesh;
         private readonly Dictionary<ArkitBlendshape, BlendshapeSlot> _arkitSlots =
@@ -72,6 +76,12 @@ namespace AvaTrack.Avatars
             _rig = new HumanoidRigDriver(instance.gameObject);
             BuildArkitSlots(out _primaryFaceMesh);
             BuildExpressionCatalog();
+            _vrcft.Bind(instance.gameObject, _rig.Animator);
+            if (_vrcft.ShapeCount >= 8)
+            {
+                _supportedTiers |= FaceTrackingCapability.Vrcft;
+                _activeFaceTier = ResolveDefaultTier(_supportedTiers);
+            }
         }
 
         public string AvatarKey => _avatarKey;
@@ -141,6 +151,10 @@ namespace AvaTrack.Avatars
             if (UsesDirectBlendshapes)
             {
                 ApplyDirectBlendshapes(_rangedFrame);
+            }
+            else if (_activeFaceTier == FaceTrackingCapability.Vrcft && _vrcft.HasAnything)
+            {
+                _vrcft.Apply(_rangedFrame);
             }
             else
             {

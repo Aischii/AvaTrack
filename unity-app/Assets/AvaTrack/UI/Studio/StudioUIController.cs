@@ -183,6 +183,14 @@ namespace AvaTrack.UI.Studio
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
+            BindLook();
+            var faceMode = _root.Q<DropdownField>("face-mode");
+            if (faceMode != null)
+            {
+                faceMode.choices = new List<string>(StudioSession.FaceModeLabels);
+                faceMode.index = 0;
+                faceMode.RegisterValueChangedCallback(_ => _session?.SetFaceMode(faceMode.index));
+            }
             foreach (string group in LimitGroups)
             {
                 string g = group;
@@ -305,6 +313,30 @@ namespace AvaTrack.UI.Studio
             MarkActivity();
         }
 
+        private void BindLook()
+        {
+            if (_session == null) return;
+            StudioLook look = _session.Look;
+            var preset = _root.Q<DropdownField>("look-preset");
+            if (preset != null)
+            {
+                preset.choices = new List<string>(StudioLook.PresetLabels);
+                preset.index = (int)look.CurrentPreset;
+                preset.RegisterValueChangedCallback(_ => look.CurrentPreset = (StudioLook.Preset)preset.index);
+            }
+            void Bind(string name, float value, Action<float> set)
+            {
+                var s = _root.Q<Slider>(name);
+                if (s == null) return;
+                s.SetValueWithoutNotify(value * 100f);
+                s.RegisterValueChangedCallback(e => set(e.newValue / 100f));
+            }
+            Bind("look-rim", look.RimStrength, v => look.RimStrength = v);
+            Bind("look-floor", look.LightFloor, v => look.LightFloor = v);
+            Bind("look-ceiling", look.LightCeiling, v => look.LightCeiling = v);
+            Bind("look-outline", look.OutlineScale, v => look.OutlineScale = v);
+        }
+
         public static readonly string[] LimitGroups = { "eyelids", "gaze", "brows", "mouthOpen", "mouthLateral" };
         private string _limitsFor;
         private float _limitsSaveAt = -1f;
@@ -336,6 +368,9 @@ namespace AvaTrack.UI.Studio
                 _session.Host.SaveProfile();
             }
             foreach (string g in LimitGroups) _root.Q("limit-" + g)?.SetEnabled(key != null);
+            _root.Q("face-mode")?.SetEnabled(key != null);
+            SetText("face-mode-detail", key != null ? $"Using {_session.FaceTierLabel}. This avatar supports {_session.SupportedFaceModes}." : "Load an avatar first.");
+            _root.Q<DropdownField>("face-mode")?.SetValueWithoutNotify(StudioSession.FaceModeLabels[_session.FaceModeIndex]);
             if (key == _limitsFor) return;
             _limitsFor = key;
             if (key == null) return;

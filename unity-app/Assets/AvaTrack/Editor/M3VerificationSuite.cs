@@ -248,6 +248,29 @@ namespace AvaTrack.Editor
             Check(Mathf.Approximately(session.Host.RangeSettings.mouthOpen.max, 0.5f) && root.Q<Slider>("limit-mouthOpen") != null,
                 "Face tab limit sliders set this avatar's face range");
             controller.SetLimit("mouthOpen", mouthBefore);
+            session.SetFaceMode(1);
+            bool standard = session.FaceTierLabel == "Standard expressions";
+            session.SetFaceMode(0);
+            Check(standard && session.FaceModeIndex == 0 && !string.IsNullOrEmpty(session.SupportedFaceModes),
+                $"face mode override: Standard forced, back to Auto (supports {session.SupportedFaceModes})");
+
+            session.EnsureLook();
+            StudioLook look = session.Look;
+            StudioLook.Preset presetBefore = look.CurrentPreset;
+            float outlineBefore = look.OutlineScale;
+            look.CurrentPreset = StudioLook.Preset.Dramatic;
+            bool lights = look.KeyLight != null && look.FillLight != null && look.RimLight != null
+                          && look.RimLight.intensity > look.FillLight.intensity * 5f;
+            look.OutlineScale = 0f;
+            Material outlined = null;
+            foreach (Renderer r in session.Host.Current.RootObject.GetComponentsInChildren<Renderer>())
+                foreach (Material m in r.sharedMaterials)
+                    if (m != null && (m.HasProperty("_OutlineWidth") || m.HasProperty("_OutlineWidthFactor"))) outlined = m;
+            bool outlineZero = outlined == null || (outlined.HasProperty("_OutlineWidth") ? outlined.GetFloat("_OutlineWidth") : outlined.GetFloat("_OutlineWidthFactor")) == 0f;
+            look.OutlineScale = outlineBefore;
+            look.CurrentPreset = presetBefore;
+            Check(lights && outlineZero && root.Q<DropdownField>("look-preset").choices.Count == 4,
+                $"Look: key/fill/rim lights with presets, outline scale reaches the avatar's materials ({look.TrackedMaterialCount} tracked)");
             Check(root.Q<DropdownField>("tracking-source").choices[0].StartsWith("Auto")
                   && StudioUIController.ModeFromSourceIndex(0) == TrackingSourceMode.Hybrid,
                 "Auto (Tracking Kit) is the first and default source");

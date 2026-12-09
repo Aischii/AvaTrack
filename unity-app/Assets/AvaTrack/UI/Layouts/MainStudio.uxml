@@ -159,6 +159,12 @@
                         <ui:Label text="How strongly webcam expressions reach the avatar. Lower it if eyes or mouth move too much. iPhone faces are not affected." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card">
+                        <ui:Label text="Face mode" class="option-title" />
+                        <ui:DropdownField name="face-mode" />
+                        <ui:Label name="face-mode-detail" text="" class="muted" />
+                        <ui:Label text="How the face reaches this avatar. Standard uses basic expressions (A I U E O, blink, joy). Perfect Sync writes the 52 ARKit shapes. VRCFT drives the avatar's own VRCFaceTracking setup (FT/v2 parameters) or its Unified Expressions shapes. Auto picks the richest one the avatar has." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
                         <ui:Label text="Limits for this avatar" class="option-title" />
                         <ui:Slider name="limit-eyelids" label="Eyelids" low-value="20" high-value="100" value="85" show-input-field="true" />
                         <ui:Slider name="limit-gaze" label="Eye movement" low-value="20" high-value="100" value="100" show-input-field="true" />
@@ -175,6 +181,18 @@
 
                 <!-- Output -->
                 <ui:VisualElement name="page-output" class="tab-page">
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Look" class="option-title" />
+                        <ui:DropdownField name="look-preset" />
+                        <ui:Label text="Lighting for toon shaders (lilToon, MToon): Studio has a key, a soft fill and a rim; Soft is even and gentle; Dramatic has strong contrast and rim; Flat is even light with no shading." class="option-help" />
+                        <ui:Slider name="look-rim" label="Rim light" low-value="0" high-value="200" value="100" show-input-field="true" />
+                        <ui:Label text="The bright edge from behind that separates the avatar from the background." class="option-help" />
+                        <ui:Slider name="look-floor" label="Shadow floor" low-value="0" high-value="50" value="15" show-input-field="true" />
+                        <ui:Slider name="look-ceiling" label="Highlight ceiling" low-value="60" high-value="150" value="100" show-input-field="true" />
+                        <ui:Label text="How dark shadows and how bright highlights may get on lilToon avatars, so the face never goes flat grey or blown out." class="option-help" />
+                        <ui:Slider name="look-outline" label="Outline width" low-value="0" high-value="200" value="100" show-input-field="true" />
+                        <ui:Label text="Scales the avatar's own outlines (lilToon and MToon). 0 hides them." class="option-help" />
+                    </ui:VisualElement>
                     <ui:VisualElement class="option-card">
                         <ui:Label text="OBS (Spout2)" class="option-title" />
                         <ui:Label name="output-detail" text="Not streaming" class="muted" />

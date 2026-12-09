@@ -116,6 +116,15 @@ Reports are written to `unity-app/artifacts/verification/*.json`.
 - [x] Calibration wizard (source → hands beside face with arm-proportion measurement → neutral face); automatic 3 s quick calibration on later starts.
 - [x] Side panel: steps Avatar / Camera / Calibration / Send to OBS, tabs Setup / Body / Face / Output / Status, one-line help per option; thin themed scrollbars; [DESIGN.md](../DESIGN.md).
 
+### 3.5 Face modes and Look — built and verified
+Design: [10 — Face modes and Look](10-face-modes-and-look.md).
+- [x] VRCFT mode: ARKit 52 → Unified Expressions v5 (`UnifiedExpressions`); `VrcftDriver` sets the avatar's own `…v2/` FX parameters (float, binary bits + Negative, status bools) like VRCFaceTracking, otherwise writes UE blendshapes.
+- [x] Face mode picker in the Face tab (Auto / Standard / Perfect Sync / VRCFT), saved per avatar.
+- [x] Look card (Output tab): Studio / Soft / Dramatic / Flat lighting (key, fill, rim), rim strength, lilToon light floor/ceiling, outline width scale for lilToon and MToon.
+- [ ] Bloom / colour grading (needs a post-processing package).
+- [ ] Optional NiloCat-style Built-in toon shader for VRM.
+- [ ] Verify VRCFT mode on a real avatar with Jerry's templates.
+
 ### 3.4 Tracking Kit & feature parity — in progress
 Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCast, OpenSeeFace, Kalidokit, SysMocap, XR Animator and OpenVtuber; techniques are re-implemented, no code copied.
 - **Phase 1 — Tracking feel** *(done, `66bc48c`)*
