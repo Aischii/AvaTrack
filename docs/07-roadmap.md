@@ -43,14 +43,21 @@
 
 > **Design note — collider toggling**: UniVRM bakes collider data into native arrays and never reads `Collider.enabled`, so toggling hand collision rebuilds the buffer. The VRM adapter does the equivalent by zeroing the hand collider radii and calling `ReconstructSpringBone()`.
 
-### 2.3 VCC Exporter — blocked
-- [ ] Build `com.avatrack.exporter` VCC Editor Window in `vcc-exporter/`: non-destructive clone, `VRCAvatarDescriptor` FX/Menu extraction, `VRCPhysBone` → SpringBone conversion, `manifest.json` + `preview.png` + `avatar.bundle` ZIP packaging.
-- **Blocker**: `vcc-exporter/Packages/manifest.json` has no VRChat SDK dependency and this machine has no network access, so `VRCAvatarDescriptor` / `VRCPhysBone` types are unavailable and the window cannot be compiled or verified. Planned approach: reflection-based SDK access so the package still compiles without the SDK present, plus a `VRC_SDK_VRCSDK3`-guarded fast path.
+### 2.3 VCC Exporter — built and verified against a synthetic avatar; real-avatar validation pending
+- [x] `VrcSdkBridge` — reads `VRCAvatarDescriptor`, `VRCPhysBone`, `VRCPhysBoneCollider`, `VRCExpressionsMenu` and `VRCExpressionParameters` through reflection, so `com.avatrack.exporter` compiles and loads with or without the VRChat SDK installed.
+- [x] `PhysBoneConverter` — `pull`/`stiffness`/`immobile` → `stiffnessForce`, `spring` → `dragForce`, `gravity` → `gravityPower`, scaled `radius` → `hitRadius`; a PhysBone whose root has several children becomes one chain per branch (the runtime follows `GetChild(0)`); Sphere/Capsule/Plane colliders (capsule → offset/tail segment, plane normal in `tail`). `immobile`, `gravityFalloff`, `limitType` and `insideBounds` are reported in `approximationWarnings`.
+- [x] `AvaTrackAvatarExporter` — non-destructive clone, strips every MonoBehaviour (SDK, tooling, missing scripts), binds the FX controller on the Animator, renders a 512×512 transparent `preview.png`, builds a Windows x64 BiRP bundle (LZ4), writes `manifest.json` (dependency-free JSON writer) and zips the `.avatrack`. Stable `avatarId` = hash of the source prefab GUID (or scene path), so re-exports keep their id for M5 rooms.
+- [x] `AvaTrackExporterWindow` — **AvaTrack → Export Avatar for AvaTrack…** and **Export Selected Avatar (.avatrack)**.
+- [x] Verified in Unity `2022.3.22f1` via `ExporterVerificationSuite.RunAll` (41 checks) using SDK stand-in types with the real full names (test-only assembly, compiled only when `VRC_SDK_VRCSDK3` is undefined; the exporter has no compile-time reference to them).
+- [x] Verified in Unity `6000.6.11f1` via `M2ExporterInteropSuite.RunAll` (19 checks): the 2022.3-built archive validates with zero warnings, instantiates with no missing scripts, lilToon supported, Perfect Sync re-detected, 3 chains + 2 colliders simulated, FX `Ears` toggle drives the bundled controller.
+- [ ] Run against the real VRChat SDK (confirms the reflected member names) and export 3 real avatars.
+- [ ] Tune `PhysBoneConverter` coefficients against those reference avatars.
 
 - **Exit Criteria**: Export 3 diverse VRChat avatars + load 2 VRM avatars; hair/skirt physics, hand touch, expressions, and 52-ARKit/VRCFT/VRM auto-mapping all work.
   - *Met for the VRM half*: 2 VRM avatars load, auto-mapping + range sliders + expressions + hand gesture verified.
   - *Met for the runtime `.avatrack` half*: archive → bundle → prefab → spring bones → FX → face all verified against a synthesized avatar.
-  - *Outstanding*: real VRChat avatars exported by the exporter (needs 2.3), and 3+ reference avatars for `VRCPhysBone` tuning parity.
+  - *Met for the exporter pipeline*: synthetic VRChat avatar → 2022.3 export → Unity 6 load verified end to end.
+  - *Outstanding*: 3 real VRChat avatars exported with the real SDK, and `VRCPhysBone` tuning parity against them.
 
 ### How to run the verification suites
 ```powershell
@@ -59,6 +66,9 @@
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M1VerificationSuite.RunAll
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2VerificationSuite.RunAll
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2BundleVerificationSuite.RunAll
+# Exporter: run the 2022.3 suite first (writes ExporterSample.avatrack), then the Unity 6 interop suite.
+./scripts/run-unity-verify.ps1 -ProjectPath vcc-exporter -ExecuteMethod AvaTrack.Exporter.Tests.ExporterVerificationSuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2ExporterInteropSuite.RunAll
 ```
 Reports are written to `unity-app/artifacts/verification/*.json`.
 

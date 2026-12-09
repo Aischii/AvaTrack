@@ -77,4 +77,5 @@ unity-app/Assets/AvaTrackFixtures.meta
 
 # Verification run output (logs + JSON reports + archive scratch space)
 unity-app/artifacts/
+vcc-exporter/artifacts/
 unity-app/Logs/
