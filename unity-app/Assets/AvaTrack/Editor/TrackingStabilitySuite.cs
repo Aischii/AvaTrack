@@ -275,9 +275,14 @@ namespace AvaTrack.Editor
                 rec.Add(face);
                 rec.Add(pose);
                 rec.Add(hands);
+                var outFace = new UnifiedFaceFrame { IsValid = true };
+                var outBody = new UnifiedUpperBodyFrame { IsValid = true };
+                outBody.RightHand.IsTracked = true;
+                rec.AddOutput(1.03, outFace, outBody);
+                rec.AddEvent(1.04, "stats", new { faceHz = 30 });
                 rec.Add(FaceWith(25.0, 0f, 0f, 0f)); // beyond 20 s: dropped
                 rec.Flush();
-                Check(rec.IsFull && rec.SampleCount == 3, "recorder stops at 20 s");
+                Check(rec.IsFull && rec.SampleCount == 5, "recorder stops at 20 s; output and event lines written");
             }
             List<LandmarkRecorder.Entry> entries = LandmarkRecorder.Load(path);
             bool ok = entries.Count == 3
@@ -332,6 +337,7 @@ namespace AvaTrack.Editor
             {
                 Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "tracking-clips")),
                 LandmarkRecorder.DefaultFolder,
+                LandmarkRecorder.DebugLogFolder,
             };
             var clips = folders.Where(Directory.Exists)
                 .SelectMany(d => Directory.GetFiles(d, "*" + LandmarkRecorder.Extension))

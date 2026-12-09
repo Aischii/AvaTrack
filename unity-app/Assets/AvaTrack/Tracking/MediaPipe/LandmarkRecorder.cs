@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
+using AvaTrack.Core.Tracking;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -29,6 +31,7 @@ namespace AvaTrack.Tracking.MediaPipe
         public bool IsFull { get; private set; }
         public int SampleCount => _count;
 
+        /// <param name="maxSeconds">Recording length; <see cref="double.PositiveInfinity"/> for the debug log.</param>
         public LandmarkRecorder(string path, double maxSeconds = 20.0)
         {
             Path = path;
@@ -41,8 +44,59 @@ namespace AvaTrack.Tracking.MediaPipe
         public static string DefaultFolder =>
             System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AvaTrack", "Recordings");
 
-        public void Add(FaceSample s) { if (s != null && Accept(s.t)) Enqueue("face", s.t, new { w = s.weights, m = s.matrix }); }
-        public void Add(PoseSample s) { if (s != null && Accept(s.t)) Enqueue("pose", s.t, new { p = Flat(s.world), v = s.visibility }); }
+        /// <summary>Logs what the avatar received this tick (after fusion, filtering and stabilisation).</summary>
+        public void AddOutput(double t, UnifiedFaceFrame face, UnifiedUpperBodyFrame body)
+        {
+            if (IsFull) return;
+            var o = new JObject { ["kind"] = "out", ["t"] = t };
+            if (face != null && face.IsValid)
+            {
+                o["head"] = Q(face.HeadRotation);
+                o["headPos"] = new JArray(face.HeadPosition.x, face.HeadPosition.y, face.HeadPosition.z);
+                o["w"] = new JArray(face.Blendshapes);
+            }
+            if (body != null && body.IsValid)
+            {
+                o["spine"] = Q(body.SpineRotation);
+                o["lArm"] = new JArray(Q(body.LeftUpperArmRotation), Q(body.LeftLowerArmRotation), body.LeftArmVisibility);
+                o["rArm"] = new JArray(Q(body.RightUpperArmRotation), Q(body.RightLowerArmRotation), body.RightArmVisibility);
+                o["lHand"] = Hand(body.LeftHand);
+                o["rHand"] = Hand(body.RightHand);
+            }
+            _pending.Enqueue(o.ToString(Formatting.None));
+        }
+
+        /// <summary>Logs a one-line event (tracking started, model fallback, calibration…).</summary>
+        public void AddEvent(double t, string message, object data = null)
+        {
+            var o = new JObject { ["kind"] = "event", ["t"] = t, ["msg"] = message };
+            if (data != null) o["data"] = JToken.FromObject(data);
+            _pending.Enqueue(o.ToString(Formatting.None));
+        }
+
+        private static JArray Q(Quaternion q) => new JArray(Math.Round(q.x, 5), Math.Round(q.y, 5), Math.Round(q.z, 5), Math.Round(q.w, 5));
+
+        private static JToken Hand(HandPoseFrame h)
+        {
+            if (h == null || !h.IsTracked) return JValue.CreateNull();
+            var fingers = new JArray();
+            foreach (Quaternion q in h.FingerRotations) fingers.Add(Q(q));
+            return new JObject { ["c"] = h.Confidence, ["wt"] = h.Weight, ["wrist"] = Q(h.WristRotation), ["f"] = fingers };
+        }
+
+        public void Add(FaceSample s)
+        {
+            if (s == null || !Accept(s.t)) return;
+            Enqueue("face", s.t, new { w = s.weights, m = s.matrix });
+            Interlocked.Increment(ref _faceSamples);
+        }
+
+        public void Add(PoseSample s)
+        {
+            if (s == null || !Accept(s.t)) return;
+            Enqueue("pose", s.t, new { p = Flat(s.world), v = s.visibility });
+            Interlocked.Increment(ref _poseSamples);
+        }
 
         public void Add(HandsSample s)
         {
@@ -53,7 +107,17 @@ namespace AvaTrack.Tracking.MediaPipe
                 hands.Add(new { l = h.label, s = h.score, p = Flat(h.world), wi = new[] { h.wristImage.x, h.wristImage.y, h.wristImage.z } });
             }
             Enqueue("hands", s.t, new { h = hands });
+            Interlocked.Increment(ref _handSamples);
         }
+
+        private int _faceSamples, _poseSamples, _handSamples;
+
+        /// <summary>Samples received per stream since the last call (for the per-second stats line).</summary>
+        public (int face, int pose, int hands) TakeCounts() =>
+            (Interlocked.Exchange(ref _faceSamples, 0), Interlocked.Exchange(ref _poseSamples, 0), Interlocked.Exchange(ref _handSamples, 0));
+
+        public static string DebugLogFolder =>
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AvaTrack", "Logs");
 
         private bool Accept(double t)
         {

@@ -121,6 +121,10 @@ namespace AvaTrack.UI.Studio
             Click("calibrate-btn", () => _session.Calibrate());
             Click("record-still-btn", () => ToggleRecording("still"));
             Click("record-moving-btn", () => ToggleRecording("moving"));
+            _root.Q<Toggle>("debug-log-toggle")?.RegisterValueChangedCallback(e =>
+            {
+                if (_session != null) _session.SetDebugLog(e.newValue);
+            });
             Dropdown("tracking-source", TrackingChoices, 0, null);
             Dropdown("motion-style", Enum.GetNames(typeof(MotionStylePreset)).Take(3).ToArray(),
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
@@ -513,6 +517,9 @@ namespace AvaTrack.UI.Studio
             bool recording = _session.IsRecordingLandmarks;
             SetText("record-status", recording ? $"Recording… {Mathf.RoundToInt(_session.RecordingProgress * 100f)}% (click again to stop)"
                 : !string.IsNullOrEmpty(_session.LastRecordingPath) ? $"Saved {Path.GetFileName(_session.LastRecordingPath)}" : string.Empty);
+            _root.Q<Toggle>("debug-log-toggle")?.SetValueWithoutNotify(_session.IsDebugLogging);
+            SetText("debug-log-status", _session.IsDebugLogging ? $"Logging to {Path.GetFileName(_session.DebugLogPath)}"
+                : !string.IsNullOrEmpty(_session.LastDebugLogPath) ? $"Saved {Path.GetFileName(_session.LastDebugLogPath)}" : string.Empty);
             _root.Q("record-still-btn")?.SetEnabled(tracking);
             _root.Q("record-moving-btn")?.SetEnabled(tracking);
 

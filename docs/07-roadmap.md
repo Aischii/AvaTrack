@@ -97,6 +97,7 @@ Reports are written to `unity-app/artifacts/verification/*.json`.
 - [x] Full pose model by default with automatic fallback to lite below 20 fps (toast). Webcam frames copied with `AsyncGPUReadback` into a ring of buffers instead of `GetPixels32` on the main thread.
 - [x] Tracking card (Advanced) → **Record still / Record moving**: 20 s of raw tracking points (no video) to `Documents/AvaTrack/Recordings`.
 - [x] `TrackingStabilitySuite.RunAll` (32 checks). Synthetic noise: head still-jitter 1.24 raw / 0.20 old → 0.09 °/frame with turn lag 167 → 133 ms; finger jitter with 3 mm landmark noise 13.7 → 1.9 °/frame; presence timing; recorder round-trip; async readback row order. Recordings found in either folder are replayed and reported raw vs old vs new.
+- [x] Tracking card (Advanced) → **Debug log** toggle: continuous log to `Documents/AvaTrack/Logs/tracking-<time>.avtrec` with raw MediaPipe samples, the output frames the avatar received (30 Hz: head, blendshapes, arms, hand weights and fingers), events (tracking start/stop, calibration, away, model fallback, errors) and a per-second stats line (app fps, face/pose/hand Hz, hand weights). Stops after 30 min. The stability suite replays these logs too.
 - **Not yet measured on a real webcam**: needs one "still" and one "moving" recording.
 - Next for hands (deferred): finger spread/splay and a proper thumb axis.
 

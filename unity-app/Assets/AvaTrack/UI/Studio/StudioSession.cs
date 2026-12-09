@@ -295,6 +295,7 @@ namespace AvaTrack.UI.Studio
         {
             StopTracking(notify: false);
             TrackingMode = mode;
+            LogEvent("tracking start", new { mode = mode.ToString() });
 
             try
             {
@@ -344,6 +345,7 @@ namespace AvaTrack.UI.Studio
 
         private void StopTracking(bool notify)
         {
+            if (_router != null) LogEvent("tracking stop");
             _router = null;
             if (_webcam != null && _webcam.IsRunning) _webcam.StopSource();
             if (_iphone != null)
@@ -370,6 +372,7 @@ namespace AvaTrack.UI.Studio
             }
 
             _calibration.BeginQuickCalibration(Time.realtimeSinceStartupAsDouble);
+            LogEvent("calibration start");
             SetStatus("Calibrating — look at the camera and hold still", false);
             Changed?.Invoke();
         }
@@ -381,6 +384,7 @@ namespace AvaTrack.UI.Studio
             {
                 _away = value;
                 if (_router != null) _router.IsAwayModeActive = value;
+                LogEvent("away " + (value ? "on" : "off"));
                 SetStatus(value ? "Away mode on" : "Away mode off", false);
                 Changed?.Invoke();
             }
@@ -533,6 +537,11 @@ namespace AvaTrack.UI.Studio
                 SetStatus("Start the webcam first, then record", true);
                 return false;
             }
+            if (IsDebugLogging)
+            {
+                SetStatus("Turn off the debug log first (it already records the same data)", true);
+                return false;
+            }
             StopLandmarkRecording(notify: false);
             string name = $"{label}-{DateTime.Now:yyyyMMdd-HHmmss}{LandmarkRecorder.Extension}";
             _recorder = new LandmarkRecorder(Path.Combine(folder ?? LandmarkRecorder.DefaultFolder, name));
@@ -554,6 +563,99 @@ namespace AvaTrack.UI.Studio
             Changed?.Invoke();
         }
 
+        // ---- Debug log (Tracking card → Debug log) ----------------------------------------------
+
+        public const double DebugLogMaxSeconds = 30 * 60;
+        private const float DebugOutputInterval = 1f / 30f;
+        private LandmarkRecorder _debugLog;
+        private float _nextDebugOutput;
+        private float _nextDebugStats;
+
+        public bool IsDebugLogging => _debugLog != null;
+        public string DebugLogPath => _debugLog?.Path;
+        public string LastDebugLogPath { get; private set; }
+
+        /// <summary>
+        /// Continuous log of raw MediaPipe samples, the output frames the avatar received (30 Hz), events and a
+        /// per-second stats line, to Documents/AvaTrack/Logs. Replayable like a test recording. Stops at 30 min.
+        /// </summary>
+        public void SetDebugLog(bool on, string folder = null)
+        {
+            if (on == IsDebugLogging) return;
+            if (on)
+            {
+                StopLandmarkRecording(notify: false);
+                string name = $"tracking-{DateTime.Now:yyyyMMdd-HHmmss}{LandmarkRecorder.Extension}";
+                _debugLog = new LandmarkRecorder(Path.Combine(folder ?? LandmarkRecorder.DebugLogFolder, name), DebugLogMaxSeconds);
+                if (_webcam != null) _webcam.Recorder = _debugLog;
+                LogEvent("debug log started", new
+                {
+                    mode = TrackingMode.ToString(),
+                    tracking = IsTracking,
+                    responsiveness = _responsiveness.ToString(),
+                    motionStyle = _motionStyle.ToString(),
+                    mirror = MirrorTracking,
+                    avatar = HasAvatar ? AvatarName : null,
+                    poseModel = _webcam != null ? _webcam.ActivePoseTier.ToString() : null,
+                    app = Application.version,
+                    unity = Application.unityVersion,
+                });
+                SetStatus($"Debug log on: {name}", false);
+            }
+            else
+            {
+                LogEvent("debug log stopped");
+                if (_webcam != null && _webcam.Recorder == _debugLog) _webcam.Recorder = null;
+                _debugLog.Dispose();
+                LastDebugLogPath = _debugLog.Path;
+                _debugLog = null;
+                SetStatus($"Debug log saved: {Path.GetFileName(LastDebugLogPath)}", false);
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>Adds an event line to the debug log (no-op when it's off).</summary>
+        public void LogEvent(string message, object data = null) =>
+            _debugLog?.AddEvent(Time.realtimeSinceStartupAsDouble, message, data);
+
+        private void UpdateDebugLog()
+        {
+            if (_debugLog == null) return;
+            if (_debugLog.IsFull)
+            {
+                SetDebugLog(false);
+                return;
+            }
+            if (_webcam != null && _webcam.IsRunning && _webcam.Recorder != _debugLog) _webcam.Recorder = _debugLog;
+
+            float now = Time.realtimeSinceStartup;
+            if (_router != null && now >= _nextDebugOutput)
+            {
+                _nextDebugOutput = now + DebugOutputInterval;
+                _debugLog.AddOutput(Time.realtimeSinceStartupAsDouble, _face, _body);
+            }
+            if (now >= _nextDebugStats)
+            {
+                float span = _nextDebugStats <= 0f ? 1f : 1f + (now - _nextDebugStats);
+                _nextDebugStats = now + 1f;
+                var (f, p, h) = _debugLog.TakeCounts();
+                LogEvent("stats", new
+                {
+                    appFps = Mathf.RoundToInt(1f / Mathf.Max(1e-4f, Time.smoothDeltaTime)),
+                    faceHz = f / span,
+                    poseHz = p / span,
+                    handHz = h / span,
+                    poseModel = _webcam != null ? _webcam.ActivePoseTier.ToString() : null,
+                    receiving = IsReceivingTracking,
+                    away = AwayMode,
+                    calibrating = IsCalibrating,
+                    leftHand = _body.LeftHand.IsTracked ? _body.LeftHand.Weight : 0f,
+                    rightHand = _body.RightHand.IsTracked ? _body.RightHand.Weight : 0f,
+                });
+            }
+            _debugLog.Flush();
+        }
+
         // ---- Loop ---------------------------------------------------------------------------------
 
         private void Update()
@@ -565,7 +667,11 @@ namespace AvaTrack.UI.Studio
 
             if (_recorder != null && _recorder.IsFull) StopLandmarkRecording();
 
-            if (_router == null) return;
+            if (_router == null)
+            {
+                UpdateDebugLog();
+                return;
+            }
 
             bool wasCalibrating = _calibration.IsQuickCalibrating;
             _router.Tick(Time.realtimeSinceStartupAsDouble, _face, _body);
@@ -576,8 +682,11 @@ namespace AvaTrack.UI.Studio
                 if (_body.IsValid) _host.ApplyBodyFrame(_body);
             }
 
+            UpdateDebugLog();
+
             if (wasCalibrating && !_calibration.IsQuickCalibrating)
             {
+                LogEvent("calibration finished");
                 SetStatus("Calibrated", false);
                 Changed?.Invoke();
             }
@@ -592,8 +701,14 @@ namespace AvaTrack.UI.Studio
 
         private void OnTrackerNotice(string message) => SetStatus(message, false);
 
+        private void OnDisable()
+        {
+            if (IsDebugLogging) SetDebugLog(false);
+        }
+
         private void SetStatus(string message, bool isError)
         {
+            if (isError) LogEvent("error: " + message);
             StatusMessage = message;
             StatusIsError = isError;
             StatusRaised?.Invoke(message, isError);

@@ -115,6 +115,9 @@
                     <ui:Button name="record-moving-btn" text="Record moving" class="secondary" tooltip="Turn your head, wave both hands, move in and out of frame" />
                 </ui:VisualElement>
                 <ui:Label name="record-status" text="" class="muted" />
+                <ui:Label text="DEBUG" class="section-label" />
+                <ui:Toggle name="debug-log-toggle" label="Debug log" tooltip="Logs raw tracking points, what the avatar received, and events to Documents\AvaTrack\Logs (no video). Stops after 30 min." />
+                <ui:Label name="debug-log-status" text="" class="muted" />
             </ui:VisualElement>
         </ui:VisualElement>
 

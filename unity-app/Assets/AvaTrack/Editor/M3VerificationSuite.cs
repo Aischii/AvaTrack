@@ -43,6 +43,7 @@ namespace AvaTrack.Editor
             "live-calibrate", "live-away", "live-photo", "live-golive", "live-hide",
             "start-menu", "menu-folder-btn", "menu-avatar-btn", "menu-last-btn", "menu-last-hint",
             "menu-library", "menu-library-title", "menu-library-list", "menu-back-btn", "back-to-menu-btn",
+            "record-still-btn", "record-moving-btn", "debug-log-toggle", "debug-log-status",
         };
 
         private static readonly string[] IconNames =
@@ -344,6 +345,22 @@ namespace AvaTrack.Editor
             Check(session.IsCalibrating, "1-click calibrate begins");
             session.StopTracking();
             Check(!session.IsTracking, "tracking stops");
+
+            // Debug log toggle: a replayable file with start/stop and events, ends cleanly.
+            string logDir = Path.Combine(VerificationReportPaths.ReportDirectory, "m3", "logs");
+            if (Directory.Exists(logDir)) Directory.Delete(logDir, true);
+            session.SetDebugLog(true, logDir);
+            string logPath = session.DebugLogPath;
+            session.LogEvent("suite marker");
+            controller.Refresh();
+            bool toggleOn = root.Q<Toggle>("debug-log-toggle").value;
+            session.SetDebugLog(false);
+            string[] lines = logPath != null && File.Exists(logPath) ? File.ReadAllLines(logPath) : new string[0];
+            Check(toggleOn && !session.IsDebugLogging && lines.Length >= 4
+                  && lines[0].Contains("\"header\"") && lines.Any(l => l.Contains("debug log started"))
+                  && lines.Any(l => l.Contains("suite marker")) && lines.Last().Contains("debug log stopped")
+                  && AvaTrack.Tracking.MediaPipe.LandmarkRecorder.Load(logPath).Count == 0,
+                $"debug log toggle writes a replayable log with events ({lines.Length} lines)");
 
             session.Host.Unload();
         }
