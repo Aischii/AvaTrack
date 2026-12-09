@@ -177,7 +177,11 @@ namespace AvaTrack.Tracking.MediaPipe
         public static List<Entry> Load(string path)
         {
             var entries = new List<Entry>();
-            foreach (string line in File.ReadLines(path))
+            // Shared read: the app may still be writing this log.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            string line;
+            while ((line = reader.ReadLine()) != null)
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 JObject o = JObject.Parse(line);

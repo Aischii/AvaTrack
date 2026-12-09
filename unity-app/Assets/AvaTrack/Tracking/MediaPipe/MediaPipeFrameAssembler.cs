@@ -63,16 +63,18 @@ namespace AvaTrack.Tracking.MediaPipe
             foreach (HandSample hand in sample.hands)
             {
                 bool isLeft = string.Equals(hand.label, "Left", System.StringComparison.OrdinalIgnoreCase);
-                if (Mirror) isLeft = !isLeft;
+                // MediaPipe labels hands as if the image were a mirrored selfie. Ours is not, so "Left" is the
+                // person's right hand, which drives the avatar's left hand only when mirroring.
+                if (!Mirror) isLeft = !isLeft;
                 if ((isLeft && gotLeft) || (!isLeft && gotRight)) continue; // two hands labelled the same: keep the first
 
-                for (int i = 0; i < 21; i++) _handPts[i] = MediaPipeRigSolver.HandToUnity(hand.world[i]);
+                for (int i = 0; i < 21; i++) _handPts[i] = MediaPipeRigSolver.HandToUnity(hand.world[i], Mirror);
                 if (FilterLandmarks) (isLeft ? _leftHand : _rightHand).Filter(_handPts, 21, sample.t);
 
                 HandPoseFrame frame = isLeft ? target.LeftHand : target.RightHand;
                 frame.Reset();
                 if (!MediaPipeRigSolver.ApplyHandVectors(_handPts, isLeft, frame)) continue;
-                frame.WristPosition = MediaPipeRigSolver.HandToUnity(hand.wristImage);
+                frame.WristPosition = MediaPipeRigSolver.HandToUnity(hand.wristImage, Mirror);
                 frame.Confidence = Mathf.Clamp01(hand.score);
                 frame.TimestampSeconds = sample.t;
                 if (isLeft) gotLeft = true; else gotRight = true;

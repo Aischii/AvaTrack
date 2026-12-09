@@ -82,22 +82,16 @@ namespace AvaTrack.Tracking.MediaPipe
                 Matrix4x4 m = matrix.Value;
                 if (IsFiniteMatrix(m))
                 {
-                    Vector3 forward = new Vector3(m.m02, m.m12, -m.m22);
-                    Vector3 up = new Vector3(m.m01, m.m11, -m.m21);
+                    // Face space: x right in the image, y up, z out of the face towards the camera.
+                    // The avatar faces +Z (towards the viewer); see CameraToAvatar.
+                    Vector3 forward = CameraToAvatar(new Vector3(m.m02, m.m12, m.m22), mirror);
+                    Vector3 up = CameraToAvatar(new Vector3(m.m01, m.m11, m.m21), mirror);
                     if (forward.sqrMagnitude > 1e-5f && up.sqrMagnitude > 1e-5f)
                     {
-                        Quaternion rot = Quaternion.LookRotation(forward.normalized, up.normalized);
-                        Vector3 euler = rot.eulerAngles;
-                        if (mirror)
-                        {
-                            rot = Quaternion.Euler(euler.x, -euler.y, -euler.z);
-                        }
-                        target.HeadRotation = rot;
+                        target.HeadRotation = Quaternion.LookRotation(forward.normalized, up.normalized);
                     }
 
-                    Vector3 pos = new Vector3(m.m03, m.m13, -m.m23);
-                    if (mirror) pos.x = -pos.x;
-                    target.HeadPosition = pos * 0.01f;
+                    target.HeadPosition = CameraToAvatar(new Vector3(m.m03, m.m13, m.m23), mirror) * 0.01f;
                 }
             }
 
@@ -372,11 +366,19 @@ namespace AvaTrack.Tracking.MediaPipe
         private static float Vis(IReadOnlyList<float> visibility, int index) =>
             visibility != null && index < visibility.Count && !float.IsNaN(visibility[index]) ? Mathf.Clamp01(visibility[index]) : 1f;
 
-        /// <summary>Raw MediaPipe world/hand point (x right, y down) to AvaTrack space (y up), optionally mirrored.</summary>
-        public static Vector3 PoseToUnity(Vector3 raw, bool mirror) =>
-            FiniteOrZero(new Vector3(mirror ? -raw.x : raw.x, -raw.y, -raw.z));
+        /// <summary>
+        /// Camera space (x to the image's right, y up, z towards the viewer) to avatar space. The avatar faces +Z
+        /// towards the viewer, so the viewer's right is -X. Unmirrored, the image's right must land on the viewer's
+        /// right (x negated). Mirrored, it lands on the viewer's left (x kept) and left/right labels swap.
+        /// </summary>
+        public static Vector3 CameraToAvatar(Vector3 v, bool mirror) => new Vector3(mirror ? v.x : -v.x, v.y, v.z);
 
-        public static Vector3 HandToUnity(Vector3 raw) => FiniteOrZero(new Vector3(raw.x, -raw.y, -raw.z));
+        /// <summary>Raw MediaPipe world point (x image right, y down, z away from the camera) to avatar space.</summary>
+        public static Vector3 PoseToUnity(Vector3 raw, bool mirror) =>
+            FiniteOrZero(CameraToAvatar(new Vector3(raw.x, -raw.y, -raw.z), mirror));
+
+        public static Vector3 HandToUnity(Vector3 raw, bool mirror = true) =>
+            FiniteOrZero(CameraToAvatar(new Vector3(raw.x, -raw.y, -raw.z), mirror));
 
         private static ArkitBlendshape MirrorBlendshape(ArkitBlendshape shape)
         {
@@ -434,7 +436,7 @@ namespace AvaTrack.Tracking.MediaPipe
 
         private static Vector3 ToUnityWorld(Landmark l, bool mirror)
         {
-            float x = mirror ? -l.x : l.x;
+            float x = mirror ? l.x : -l.x;
             float y = -l.y; // MediaPipe Y points down; Unity Y points up.
             float z = -l.z;
             return FiniteOrZero(new Vector3(x, y, z));

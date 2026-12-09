@@ -405,7 +405,8 @@ namespace AvaTrack.Tracking.MediaPipe
 
             float fps = (float)(System.Threading.Interlocked.Exchange(ref _poseResultsInWindow, 0) / span);
             _poseWindowStart = now;
-            if (fps > 0f && fps < LiteFallbackFps)
+            // Only when the model falls behind the camera: a 15 fps camera caps results at 15 without the model being slow.
+            if (fps > 0f && fps < LiteFallbackFps && fps < CameraFps * 0.75f)
             {
                 _poseLandmarker.Close();
                 _poseLandmarker = null;

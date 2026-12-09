@@ -66,12 +66,98 @@ namespace AvaTrack.Editor
             DeadZoneChecks();
             StabilizerChecks();
             AssemblerChecks();
+            OrientationChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
             ReadbackChecks();
             ModelChecks();
             ReplayRecordings(details);
+        }
+
+        // ---- Orientation: an upright person facing the camera ----------------------------------------
+
+        /// <summary>
+        /// MediaPipe world points for an upright person facing the camera (x to the image's right, y down,
+        /// z smaller = closer). Their right side is on the image's left. Right arm out sideways, left arm hanging.
+        /// </summary>
+        private static PoseSample UprightPose()
+        {
+            var s = new PoseSample { t = 1.0 };
+            for (int i = 0; i < 33; i++) s.visibility[i] = 0.99f;
+            s.world[0] = new Vector3(0f, -0.55f, -0.10f);   // nose, nearer the camera
+            s.world[7] = new Vector3(0.08f, -0.55f, 0f);    // left ear (image right)
+            s.world[8] = new Vector3(-0.08f, -0.55f, 0f);   // right ear
+            s.world[11] = new Vector3(0.20f, -0.35f, 0f);   // left shoulder
+            s.world[12] = new Vector3(-0.20f, -0.35f, 0f);  // right shoulder
+            s.world[13] = new Vector3(0.22f, -0.08f, 0f);   // left elbow, hanging
+            s.world[15] = new Vector3(0.22f, 0.18f, 0f);    // left wrist
+            s.world[14] = new Vector3(-0.47f, -0.35f, 0f);  // right elbow, out to the side
+            s.world[16] = new Vector3(-0.74f, -0.35f, 0f);  // right wrist
+            s.world[23] = new Vector3(0.12f, 0.05f, 0f);
+            s.world[24] = new Vector3(-0.12f, 0.05f, 0f);
+            return s;
+        }
+
+        private static void OrientationChecks()
+        {
+            foreach (bool mirror in new[] { true, false })
+            {
+                var asm = new MediaPipeFrameAssembler { Mirror = mirror, FilterLandmarks = false };
+                var body = new UnifiedUpperBodyFrame();
+                asm.SolvePose(UprightPose(), body);
+                string m = mirror ? "mirrored" : "unmirrored";
+
+                float chestTurn = Vector3.Angle(body.ChestRotation * Vector3.forward, Vector3.forward);
+                Check(chestTurn < 10f, $"{m}: upright person facing camera -> chest faces the viewer ({chestTurn:F0} deg off)");
+
+                // Raised arm: the person's right. Mirrored it drives the avatar's left, unmirrored its right.
+                Quaternion raised = mirror ? body.LeftUpperArmRotation : body.RightUpperArmRotation;
+                Quaternion hanging = mirror ? body.RightUpperArmRotation : body.LeftUpperArmRotation;
+                Vector3 hangingRest = mirror ? Vector3.right : Vector3.left;
+                float raisedOff = Quaternion.Angle(raised, Quaternion.identity);
+                float hangOff = Vector3.Angle(hanging * hangingRest, Vector3.down);
+                Check(raisedOff < 10f && hangOff < 15f,
+                    $"{m}: arm out sideways stays level and the hanging arm points down ({raisedOff:F0} / {hangOff:F0} deg off)");
+
+                // Face: looking straight at the camera is neutral; turning to one's own left mirrors as expected.
+                var face = new UnifiedFaceFrame();
+                var straight = new FaceSample { t = 1.0, matrix = MatrixValues(Matrix4x4.TRS(new Vector3(0, 0, -45), Quaternion.identity, Vector3.one)) };
+                asm.SolveFace(straight, face);
+                float headOff = Quaternion.Angle(face.HeadRotation, Quaternion.identity);
+                // A person turning to their own left turns their face towards the image's right (+x in camera space).
+                var turned = new FaceSample { t = 1.1, matrix = MatrixValues(Matrix4x4.TRS(new Vector3(0, 0, -45), Quaternion.Euler(0, 20, 0), Vector3.one)) };
+                asm.SolveFace(turned, face);
+                float yaw = Mathf.DeltaAngle(0f, face.HeadRotation.eulerAngles.y);
+                bool yawOk = mirror ? yaw > 15f : yaw < -15f; // avatar +yaw = its right
+                Check(headOff < 1f && yawOk, $"{m}: head neutral when facing camera ({headOff:F1} deg) and turns the right way (yaw {yaw:F0})");
+
+                // Hands: MediaPipe's "Left" (selfie convention) is the person's right hand.
+                var hands = new HandsSample { t = 1.0 };
+                var hand = new HandSample { label = "Left", score = 0.95f };
+                for (int f = 0; f < 5; f++)
+                {
+                    int b = 1 + f * 4;
+                    float x = (f - 2) * 0.02f;
+                    hand.world[b] = new Vector3(x, -0.03f, 0f);
+                    hand.world[b + 1] = new Vector3(x, -0.06f, -0.005f);
+                    hand.world[b + 2] = new Vector3(x, -0.08f, -0.01f);
+                    hand.world[b + 3] = new Vector3(x, -0.09f, -0.015f);
+                }
+                hands.hands.Add(hand);
+                var handBody = new UnifiedUpperBodyFrame();
+                asm.SolveHands(hands, handBody);
+                bool sideOk = mirror ? handBody.LeftHand.IsTracked && !handBody.RightHand.IsTracked
+                    : handBody.RightHand.IsTracked && !handBody.LeftHand.IsTracked;
+                Check(sideOk, $"{m}: the person's right hand drives the avatar's {(mirror ? "left" : "right")} hand");
+            }
+        }
+
+        private static float[] MatrixValues(Matrix4x4 m)
+        {
+            var v = new float[16];
+            for (int i = 0; i < 16; i++) v[i] = m[i];
+            return v;
         }
 
         // ---- Filters ----------------------------------------------------------------------------------
@@ -165,9 +251,9 @@ namespace AvaTrack.Editor
             var assembler = new MediaPipeFrameAssembler { Mirror = true };
             var body = new UnifiedUpperBodyFrame();
             var rng = new Random(2);
-            assembler.SolveHands(HandsWith(0.0, rng, 0f, ("Left", 0.9f)), body);
+            assembler.SolveHands(HandsWith(0.0, rng, 0f, ("Right", 0.9f)), body);
             Check(body.RightHand.IsTracked && !body.LeftHand.IsTracked && Mathf.Approximately(body.RightHand.Confidence, 0.9f),
-                "mirrored: MediaPipe 'Left' drives the avatar's right hand with its real score");
+                "mirrored: MediaPipe 'Right' (the person's left hand) drives the avatar's right hand with its real score");
             assembler.SolveHands(new HandsSample { t = Dt }, body);
             Check(!body.LeftHand.IsTracked && !body.RightHand.IsTracked, "no hands in a frame clears both hands (no frozen hand)");
         }
@@ -239,7 +325,7 @@ namespace AvaTrack.Editor
                 double t = i * Dt;
                 // 0-3 s tracked (with 3 mm noise), one-frame dropout at 2 s, lost from 6 s.
                 bool present = i < 180 && i != 60;
-                HandsSample s = present ? HandsWith(t, rng, 0.003f, ("Left", 0.92f)) : new HandsSample { t = t };
+                HandsSample s = present ? HandsWith(t, rng, 0.003f, ("Right", 0.92f)) : new HandsSample { t = t };
                 rawAssembler.SolveHands(s, rawBody);
                 assembler.SolveHands(s, body);
                 if (i < 180 && i != 60) rawFingers.Add((Quaternion[])rawBody.RightHand.FingerRotations.Clone());
