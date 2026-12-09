@@ -93,6 +93,10 @@ namespace AvaTrack.Editor
                 "Studio.unity is the first build scene");
             if (session == null || document == null) return;
 
+            string[] missingShaders = M3StudioSceneBuilder.EnsureRuntimeShadersIncluded();
+            Check(missingShaders.Length == 0,
+                $"VRM runtime shaders always-included for player builds (missing: {string.Join(", ", missingShaders)})");
+
             CaptureRig rig = session.CaptureRig;
             Check((rig.Camera.cullingMask & (1 << CaptureRig.UiLayer)) == 0
                   && (rig.Camera.cullingMask & (1 << CaptureRig.GuidesLayer)) == 0,

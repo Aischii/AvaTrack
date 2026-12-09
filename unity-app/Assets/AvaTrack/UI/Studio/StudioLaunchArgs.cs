@@ -1,0 +1,68 @@
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+
+namespace AvaTrack.UI.Studio
+{
+    /// <summary>
+    /// Command-line hooks for the player, used for scripted checks and for opening an avatar from a shortcut:
+    /// <c>-avatrack-avatar &lt;path&gt;</c>, <c>-avatrack-theme light|dark</c>, <c>-avatrack-advanced</c>,
+    /// <c>-avatrack-screenshot &lt;png&gt;</c> (captures the window, UI included, then quits).
+    /// </summary>
+    public sealed class StudioLaunchArgs : MonoBehaviour
+    {
+        [SerializeField] private StudioSession _session;
+        [SerializeField] private StudioUIController _ui;
+
+        public void Configure(StudioSession session, StudioUIController ui)
+        {
+            _session = session;
+            _ui = ui;
+        }
+
+        private IEnumerator Start()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            string avatar = Value(args, "-avatrack-avatar");
+            string theme = Value(args, "-avatrack-theme");
+            string screenshot = Value(args, "-avatrack-screenshot");
+            bool advanced = Array.IndexOf(args, "-avatrack-advanced") >= 0;
+
+            yield return null; // let the UI bind
+
+            if (_ui != null)
+            {
+                if (theme != null) _ui.SetLightTheme(string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase));
+                if (advanced) _ui.SetAdvanced(true);
+            }
+
+            if (!string.IsNullOrEmpty(avatar) && _session != null)
+            {
+                var load = _session.LoadAvatarAsync(avatar);
+                while (!load.IsCompleted) yield return null;
+            }
+
+            if (string.IsNullOrEmpty(screenshot)) yield break;
+
+            // Let layout, spring bones and the status line settle before capturing.
+            float until = Time.realtimeSinceStartup + 1.5f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            _ui?.Refresh();
+            yield return new WaitForEndOfFrame();
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(screenshot)));
+            Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(screenshot, shot.EncodeToPNG());
+            Destroy(shot);
+            Debug.Log($"[StudioLaunchArgs] Screenshot written to {screenshot}");
+            Application.Quit();
+        }
+
+        private static string Value(string[] args, string key)
+        {
+            int i = Array.IndexOf(args, key);
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+    }
+}

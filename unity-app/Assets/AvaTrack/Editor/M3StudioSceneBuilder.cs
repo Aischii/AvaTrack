@@ -9,6 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
+using Object = UnityEngine.Object;
 
 namespace AvaTrack.Editor
 {
@@ -28,6 +29,92 @@ namespace AvaTrack.Editor
         {
             Build();
             EditorSceneManager.OpenScene(ScenePath);
+        }
+
+        /// <summary>Builds the Windows x64 player to Builds/AvaTrack/AvaTrack.exe (batch: -executeMethod).</summary>
+        [MenuItem("AvaTrack/Milestone 3/Build Windows Player")]
+        public static void BuildPlayer()
+        {
+            Build();
+            EnsureRuntimeShadersIncluded();
+            string output = System.IO.Path.GetFullPath("Builds/AvaTrack/AvaTrack.exe");
+            PlayerSettings.productName = "AvaTrack";
+            PlayerSettings.companyName = "AvaTrack";
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 900;
+            PlayerSettings.resizableWindow = true;
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            });
+            Debug.Log($"[M3StudioSceneBuilder] Player build {report.summary.result}: {output}");
+            if (Application.isBatchMode)
+            {
+                EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
+            }
+        }
+
+        /// <summary>
+        /// Shaders that UniVRM/UniGLTF look up by name while importing a .vrm at runtime. Nothing in the scene
+        /// references them, so without this a player build strips them and every VRM load fails.
+        /// (.avatrack bundles carry their own shaders.)
+        /// </summary>
+        public static readonly string[] RuntimeShaders =
+        {
+            "Standard",
+            "VRM/MToon",
+            "VRM10/MToon10",
+            "UniGLTF/UniUnlit",
+            "Unlit/Color",
+            "Unlit/Texture",
+            "Unlit/Transparent",
+            "Unlit/Transparent Cutout",
+            "Hidden/UniGLTF/StandardMapImporter",
+        };
+
+        public static string[] EnsureRuntimeShadersIncluded()
+        {
+            var graphics = new SerializedObject(AssetDatabase.LoadAssetAtPath<Object>("ProjectSettings/GraphicsSettings.asset"));
+            SerializedProperty list = graphics.FindProperty("m_AlwaysIncludedShaders");
+            var missing = new System.Collections.Generic.List<string>();
+
+            foreach (string name in RuntimeShaders)
+            {
+                Shader shader = Shader.Find(name);
+                if (shader == null)
+                {
+                    missing.Add(name);
+                    continue;
+                }
+
+                bool present = false;
+                for (int i = 0; i < list.arraySize; i++)
+                {
+                    if (list.GetArrayElementAtIndex(i).objectReferenceValue == shader)
+                    {
+                        present = true;
+                        break;
+                    }
+                }
+
+                if (!present)
+                {
+                    list.InsertArrayElementAtIndex(list.arraySize);
+                    list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
+                }
+            }
+
+            graphics.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssets();
+            if (missing.Count > 0)
+            {
+                Debug.LogWarning("[M3StudioSceneBuilder] Runtime shaders not found: " + string.Join(", ", missing));
+            }
+            return missing.ToArray();
         }
 
         public static Scene Build()
@@ -100,6 +187,7 @@ namespace AvaTrack.Editor
             document.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(LayoutPath);
             var controller = uiGo.AddComponent<StudioUIController>();
             controller.Session = session;
+            uiGo.AddComponent<StudioLaunchArgs>().Configure(session, controller);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
 

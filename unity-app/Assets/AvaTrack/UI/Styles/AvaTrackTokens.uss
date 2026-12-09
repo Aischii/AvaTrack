@@ -266,3 +266,51 @@
     margin-top: 8px;
     margin-bottom: 2px;
 }
+
+/* ---- Built-in controls, re-skinned to the theme tokens ---- */
+.studio-root .unity-base-field {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.studio-root .unity-base-popup-field__input {
+    background-color: var(--bg-card);
+    border-color: var(--border-subtle);
+    border-width: 1px;
+    border-radius: 6px;
+    color: var(--text-primary);
+    padding: 4px 8px;
+}
+
+.studio-root .unity-base-popup-field__input:hover {
+    border-color: var(--accent-primary);
+}
+
+.studio-root .unity-base-popup-field__text,
+.studio-root .unity-toggle__text,
+.studio-root .unity-base-field__label {
+    color: var(--text-primary);
+}
+
+.studio-root .unity-base-popup-field__arrow {
+    -unity-background-image-tint-color: var(--text-muted);
+}
+
+.studio-root .unity-toggle__checkmark {
+    background-color: var(--bg-card);
+    border-color: var(--border-subtle);
+    border-radius: 4px;
+    -unity-background-image-tint-color: var(--accent-primary);
+}
+
+.studio-root Button:hover {
+    border-color: var(--accent-primary);
+}
+
+.studio-root .secondary:hover {
+    background-color: var(--border-subtle);
+}
+
+.studio-root .primary:hover {
+    opacity: 0.9;
+}
