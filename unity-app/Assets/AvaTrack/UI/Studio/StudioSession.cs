@@ -523,7 +523,7 @@ namespace AvaTrack.UI.Studio
             if (restart && _webcam.PreviewTexture != null)
             {
                 _webcam.RestartCamera();
-                SetStatus($"Camera: {_webcam.ActiveDeviceName ?? "none"} at {CameraResolutionLabels[CameraResolutionIndex]}", false);
+                SetStatus($"Camera: {_webcam.ActiveDeviceName ?? "none"} · {_webcam.CaptureBackend}", false);
             }
         }
 
@@ -750,6 +750,7 @@ namespace AvaTrack.UI.Studio
                     cameraFps = _webcam != null ? Mathf.RoundToInt(_webcam.CameraFps) : 0,
                     cameraSize = _webcam != null && _webcam.PreviewTexture != null ? $"{_webcam.PreviewTexture.width}x{_webcam.PreviewTexture.height}" : "",
                     syncReadback = _webcam != null && _webcam.UsingSyncReadback,
+                    capture = _webcam != null ? _webcam.CaptureBackend : null,
                     faceHz = f / span,
                     poseHz = p / span,
                     handHz = h / span,

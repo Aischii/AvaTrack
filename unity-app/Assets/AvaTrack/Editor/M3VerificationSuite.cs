@@ -617,6 +617,22 @@ namespace AvaTrack.Editor
                   && Mathf.Approximately(mirrored.x, 160f) && Mathf.Approximately(mirrored.y, 30f),
                 "overlay points map onto the picture, mirrored with the video");
 
+            // Native Media Foundation capture ships for the editor and Windows players, and loads.
+            var plugin = AssetImporter.GetAtPath("Assets/Plugins/x86_64/AvaTrackCamera.dll") as PluginImporter;
+            if (plugin != null && (!plugin.GetCompatibleWithEditor() || !plugin.GetCompatibleWithPlatform(BuildTarget.StandaloneWindows64)))
+            {
+                plugin.SetCompatibleWithAnyPlatform(false);
+                plugin.SetCompatibleWithEditor(true);
+                plugin.SetEditorData("CPU", "x86_64");
+                plugin.SetEditorData("OS", "Windows");
+                plugin.SetCompatibleWithPlatform(BuildTarget.StandaloneWindows64, true);
+                plugin.SetPlatformData(BuildTarget.StandaloneWindows64, "CPU", "x86_64");
+                plugin.SaveAndReimport();
+            }
+            Check(plugin != null && plugin.GetCompatibleWithEditor() && plugin.GetCompatibleWithPlatform(BuildTarget.StandaloneWindows64)
+                  && AvaTrack.Tracking.MediaPipe.NativeCamera.Available,
+                $"native camera capture plugin loads in the editor and ships for Windows ({AvaTrack.Tracking.MediaPipe.NativeCamera.DeviceNames().Length} cameras listed)");
+
             var overlay = new AvaTrack.Tracking.MediaPipe.TrackingOverlay();
             overlay.SetRaw(null, new Vector2[33], new[] { new Vector2[21] }, 5.0);
             var snap = new AvaTrack.Tracking.MediaPipe.TrackingOverlay.Snapshot();

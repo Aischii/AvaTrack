@@ -201,17 +201,19 @@ namespace AvaTrack.UI.Studio
         {
             if (!IsOpen || _session == null) return;
             MediaPipeTrackingSource cam = _session.Webcam;
-            WebCamTexture tex = cam != null ? cam.PreviewTexture : null;
-            bool hasVideo = tex != null && tex.isPlaying && tex.width > 16;
+            Texture tex = cam != null ? cam.PreviewTexture : null;
+            bool hasVideo = tex != null && cam.HasVideo;
 
             if (_video.image != tex) _video.image = hasVideo ? tex : null;
+            // Native frames are uploaded top-down; flip them back with the UVs.
+            _video.uv = cam != null && cam.PreviewIsTopDown ? new Rect(0f, 1f, 1f, -1f) : new Rect(0f, 0f, 1f, 1f);
             bool mirror = _session.MirrorTracking;
             _video.style.scale = new Scale(new Vector3(mirror ? -1f : 1f, 1f, 1f));
             _placeholder.text = cam == null ? "No webcam source" : tex == null ? "No camera found" : "Starting camera…";
             _placeholder.style.display = hasVideo ? DisplayStyle.None : DisplayStyle.Flex;
             if (hasVideo)
             {
-                if (tex.didUpdateThisFrame) _frames++;
+                if (tex is WebCamTexture wct && wct.didUpdateThisFrame) _frames++;
                 _video.MarkDirtyRepaint();
                 _overlay.MarkDirtyRepaint();
             }
@@ -230,11 +232,12 @@ namespace AvaTrack.UI.Studio
             StatusLabel.text = BuildStatus(cam, tex, hasVideo);
         }
 
-        private string BuildStatus(MediaPipeTrackingSource cam, WebCamTexture tex, bool hasVideo)
+        private string BuildStatus(MediaPipeTrackingSource cam, Texture tex, bool hasVideo)
         {
             if (!hasVideo) return string.Empty;
-            float camFps = cam.IsRunning ? cam.CameraFps : _cameraFps;
+            float camFps = cam.IsRunning || cam.PreviewIsTopDown ? cam.CameraFps : _cameraFps;
             string size = $"{tex.width}×{tex.height} · camera {camFps:F0} fps · app {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):F0} fps";
+            size += "\n" + cam.CaptureBackend;
             if (!cam.IsRunning) return size + " · tracking off";
             double now = Time.realtimeSinceStartupAsDouble;
             string Mark(bool ok) => ok ? "✓" : "✗";
@@ -274,8 +277,8 @@ namespace AvaTrack.UI.Studio
         {
             if (!IsOpen || !OverlayOn || _session == null) return;
             MediaPipeTrackingSource cam = _session.Webcam;
-            WebCamTexture tex = cam != null ? cam.PreviewTexture : null;
-            if (tex == null || tex.width <= 16 || !cam.IsRunning) return;
+            Texture tex = cam != null ? cam.PreviewTexture : null;
+            if (tex == null || !cam.HasVideo || !cam.IsRunning) return;
 
             cam.Overlay.CopyTo(_snapshot);
             Rect content = FitRect(_overlay.contentRect, tex.width / (float)tex.height);

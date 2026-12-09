@@ -88,7 +88,25 @@ namespace AvaTrack.Tracking.MediaPipe
         public string SourceId => "MediaPipe-Webcam";
         public bool IsRunning => _isRunning;
         public bool IsReceivingData => _isRunning && (Time.realtimeSinceStartupAsDouble - Math.Max(_lastFaceSampleTime, _lastBodySampleTime)) < 0.75;
-        public WebCamTexture PreviewTexture => _webCamTexture;
+        /// <summary>The live camera picture: the WebCamTexture, or the texture native frames are uploaded to.</summary>
+        public Texture PreviewTexture => _native != null ? (Texture)_nativeTexture : _webCamTexture;
+
+        /// <summary>True when <see cref="PreviewTexture"/> rows are top-down (native capture), so a viewer flips it.</summary>
+        public bool PreviewIsTopDown => _native != null;
+
+        public bool HasVideo => _native != null ? _nativeFrames > 0 : _webCamTexture != null && _webCamTexture.isPlaying && _webCamTexture.width > 16;
+
+        /// <summary>Use Media Foundation capture when available (Windows); falls back to WebCamTexture.</summary>
+        public bool PreferNativeCapture { get; set; } = true;
+
+        /// <summary>How frames are captured, for the preview and logs (e.g. "Media Foundation MJPG 1280×720 @30").</summary>
+        public string CaptureBackend { get; private set; } = "off";
+
+        private NativeCamera _native;
+        private Texture2D _nativeTexture;
+        private byte[] _nativeBuffer;
+        private int _nativeFrames;
+        private double _nativeOpenedAt;
 
         public string RequestedDeviceName { get => _requestedDeviceName; set => _requestedDeviceName = value ?? string.Empty; }
         public Vector2Int RequestedResolution
@@ -138,14 +156,15 @@ namespace AvaTrack.Tracking.MediaPipe
         /// <summary>Reopens the camera with the current device and resolution, if it is open.</summary>
         public void RestartCamera()
         {
-            if (_webCamTexture == null) return;
+            if (_webCamTexture == null && _native == null) return;
             ReleaseCamera();
             EnsureCamera();
         }
 
         private bool EnsureCamera()
         {
-            if (_webCamTexture != null) return true;
+            if (_webCamTexture != null || _native != null) return true;
+            if (PreferNativeCapture && TryOpenNative()) return true;
             string[] names = DeviceNames();
             if (names.Length == 0)
             {
@@ -156,16 +175,94 @@ namespace AvaTrack.Tracking.MediaPipe
             _webCamTexture = new WebCamTexture(deviceName, _requestedWidth, _requestedHeight, _requestedFps);
             _webCamTexture.Play();
             ActiveDeviceName = deviceName;
+            CaptureBackend = "Unity WebCamTexture";
             return true;
+        }
+
+        private bool TryOpenNative()
+        {
+            string[] names = NativeCamera.DeviceNames();
+            if (names.Length == 0) return false;
+            string deviceName = System.Array.IndexOf(names, _requestedDeviceName) >= 0 ? _requestedDeviceName : names[0];
+            NativeCamera cam = NativeCamera.Open(deviceName, _requestedWidth, _requestedHeight, _requestedFps);
+            if (cam == null) return false;
+            _native = cam;
+            _nativeFrames = 0;
+            _nativeOpenedAt = Time.realtimeSinceStartupAsDouble;
+            _nativeBuffer = new byte[cam.Width * cam.Height * 4];
+            _nativeTexture = new Texture2D(cam.Width, cam.Height, TextureFormat.RGBA32, false) { name = "AvaTrack.NativeCamera" };
+            ActiveDeviceName = deviceName;
+            CaptureBackend = $"Media Foundation {cam.Format} {cam.Width}×{cam.Height} @{cam.NominalFps}";
+            return true;
+        }
+
+        /// <summary>Native capture that stops or never delivers (camera busy) falls back to WebCamTexture.</summary>
+        private void FallBackFromNative(string why)
+        {
+            UnityEngine.Debug.LogWarning($"[MediaPipeTrackingSource] Native capture {why} (0x{_native?.LastError:X8}); using WebCamTexture.");
+            ReleaseCamera();
+            PreferNativeCapture = false;
+            EnsureCamera();
+            PreferNativeCapture = true;
+        }
+
+        private void PollNative()
+        {
+            if (_native == null) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (!_native.TryRead(_nativeBuffer))
+            {
+                if (!_native.IsRunning || (_nativeFrames == 0 && now - _nativeOpenedAt > 3.0))
+                {
+                    FallBackFromNative(_nativeFrames == 0 ? "delivered no frames" : "stopped");
+                }
+                return;
+            }
+            _nativeFrames++;
+            CountCameraFrame(now);
+
+            if (_previewRequested)
+            {
+                _nativeTexture.LoadRawTextureData(_nativeBuffer);
+                _nativeTexture.Apply(false);
+            }
+
+            if (!_isRunning) return;
+            int w = _native.Width, h = _native.Height;
+            EnsureRing(w, h);
+            long tsMs = Math.Max(_lastFrameTimestampMs + 1, (long)(now * 1000.0));
+            _lastFrameTimestampMs = tsMs;
+            NativeArray<byte> slot = NextSlot();
+            slot.CopyFrom(_nativeBuffer); // already upright (top row first), as MediaPipe expects
+            Dispatch(slot, w, h, tsMs);
+        }
+
+        private void CountCameraFrame(double now)
+        {
+            _camFrames++;
+            if (now - _camClock >= 1.0)
+            {
+                CameraFps = (float)(_camFrames / (now - _camClock));
+                _camFrames = 0;
+                _camClock = now;
+            }
         }
 
         private void ReleaseCamera()
         {
+            if (_native != null)
+            {
+                _native.Dispose();
+                _native = null;
+                if (_nativeTexture != null) Destroy(_nativeTexture);
+                _nativeTexture = null;
+            }
+            ActiveDeviceName = null;
+            CaptureBackend = "off";
             if (_webCamTexture == null) return;
             _webCamTexture.Stop();
             Destroy(_webCamTexture);
             _webCamTexture = null;
-            ActiveDeviceName = null;
             _readbackPending = false;
         }
         public PoseModelTier PoseTier { get => _poseModelTier; set => _poseModelTier = value; }
@@ -259,19 +356,18 @@ namespace AvaTrack.Tracking.MediaPipe
             Recorder?.Flush();
             CheckPoseFallback();
 
+            if (_native != null)
+            {
+                PollNative();
+                return;
+            }
+
             if (!_isRunning || _webCamTexture == null || !_webCamTexture.isPlaying || !_webCamTexture.didUpdateThisFrame)
             {
                 return;
             }
 
-            _camFrames++;
-            double nowCam = Time.realtimeSinceStartupAsDouble;
-            if (nowCam - _camClock >= 1.0)
-            {
-                CameraFps = (float)(_camFrames / (nowCam - _camClock));
-                _camFrames = 0;
-                _camClock = nowCam;
-            }
+            CountCameraFrame(Time.realtimeSinceStartupAsDouble);
 
             int w = _webCamTexture.width;
             int h = _webCamTexture.height;
