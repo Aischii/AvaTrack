@@ -14,8 +14,9 @@ namespace AvaTrack.UI.Studio
     {
         private const string RectPref = "AvaTrack.PreviewRect";
         private const string OverlayPref = "AvaTrack.PreviewOverlay";
-        private const float MinWidth = 240f;
-        private const float MinHeight = 200f;
+        private const float MinWidth = 360f;
+        private const float MinHeight = 330f;
+        private static readonly Rect DefaultRect = new Rect(24f, 24f, 560f, 500f);
         private const float StaleSeconds = 0.5f;
 
         // Upper-body skeleton (MediaPipe pose indices).
@@ -339,8 +340,9 @@ namespace AvaTrack.UI.Studio
 
         // ---- Move / resize ------------------------------------------------------------------------
 
-        private Rect CurrentRect => new Rect(Root.resolvedStyle.left, Root.resolvedStyle.top,
-            Root.resolvedStyle.width, Root.resolvedStyle.height);
+        // Kept here rather than read back from layout: a hidden window has no resolved size.
+        private Rect _rect;
+        private Rect CurrentRect => _rect;
 
         private void BeginPointer(PointerDownEvent e, VisualElement target, bool resize)
         {
@@ -391,6 +393,7 @@ namespace AvaTrack.UI.Studio
 
         private void ApplyRect(Rect r)
         {
+            _rect = r;
             Root.style.left = r.x;
             Root.style.top = r.y;
             Root.style.width = r.width;
@@ -406,9 +409,9 @@ namespace AvaTrack.UI.Studio
                 && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float w)
                 && float.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float h))
             {
-                return new Rect(x, y, w, h);
+                return new Rect(x, y, Mathf.Max(w, MinWidth), Mathf.Max(h, MinHeight));
             }
-            return new Rect(400f, 60f, 420f, 360f);
+            return DefaultRect;
         }
 
         public static void SaveRect(Rect r)

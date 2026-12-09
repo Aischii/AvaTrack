@@ -693,3 +693,20 @@
     border-bottom-right-radius: 4px;
     cursor: resize-up-left;
 }
+
+/* ---- Quick layout fixes: never squash card rows, bar buttons or preview parts ---- */
+.card > *, .card-scroll .unity-scroll-view__content-container > *, .bottom-bar > *, .bottom-bar Button,
+.preview-window > *, .button-row > Button {
+    flex-shrink: 0;
+}
+.card-scroll {
+    flex-shrink: 1;
+    flex-grow: 1;
+}
+.card-scroll .unity-scroll-view__content-container {
+    padding-right: 6px;
+}
+.preview-frame {
+    flex-shrink: 1;
+    min-height: 180px;
+}

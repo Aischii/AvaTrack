@@ -93,6 +93,7 @@
                     <ui:VisualElement class="icon icon-close" picking-mode="Ignore" />
                 </ui:Button>
             </ui:VisualElement>
+            <ui:ScrollView name="tracking-scroll" class="card-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden">
             <ui:Label text="SOURCE" class="section-label" />
             <ui:DropdownField name="tracking-source" />
             <ui:VisualElement name="camera-settings">
@@ -125,6 +126,7 @@
                 <ui:Toggle name="debug-log-toggle" label="Debug log" tooltip="Logs raw tracking points, what the avatar received, and events to Documents\AvaTrack\Logs (no video). Stops after 30 min." />
                 <ui:Label name="debug-log-status" text="" class="muted" />
             </ui:VisualElement>
+            </ui:ScrollView>
         </ui:VisualElement>
 
         <ui:VisualElement name="card-output" class="surface card">
