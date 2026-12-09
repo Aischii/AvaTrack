@@ -243,6 +243,14 @@ namespace AvaTrack.Editor
                   && root.Q("step-avatar").ClassListContains("is-done")
                   && controller.CompletedSteps == 1,
                 $"checklist step 1 done, tier badge '{session.FaceTierLabel}'");
+            float mouthBefore = session.Host.RangeSettings.mouthOpen.max;
+            controller.SetLimit("mouthOpen", 0.5f);
+            Check(Mathf.Approximately(session.Host.RangeSettings.mouthOpen.max, 0.5f) && root.Q<Slider>("limit-mouthOpen") != null,
+                "Face tab limit sliders set this avatar's face range");
+            controller.SetLimit("mouthOpen", mouthBefore);
+            Check(root.Q<DropdownField>("tracking-source").choices[0].StartsWith("Auto")
+                  && StudioUIController.ModeFromSourceIndex(0) == TrackingSourceMode.Hybrid,
+                "Auto (Tracking Kit) is the first and default source");
 
             // Auto-hide: idle only with an avatar, no open card, after the timeout.
             float t0 = Time.realtimeSinceStartup;
@@ -598,7 +606,7 @@ namespace AvaTrack.Editor
             CalibrationWizard wizard = controller.Wizard;
             wizard.Open();
             bool atSource = wizard.Current == CalibrationWizard.Step.Source && root.Q("calibration-wizard").style.display == DisplayStyle.Flex;
-            wizard.ChooseSource(1);
+            wizard.ChooseSource(2);
             bool iphoneSkipsPose = session.IsTracking && wizard.Current == CalibrationWizard.Step.Face;
             typeof(CalibrationWizard).GetMethod("SkipStep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(wizard, null);
             bool done = wizard.Current == CalibrationWizard.Step.Done && session.WizardDone;
@@ -634,7 +642,7 @@ namespace AvaTrack.Editor
             Check(device != null && device.choices.Count >= 1, $"camera dropdown lists devices ({device?.choices.Count})");
 
             var source = root.Q<DropdownField>("tracking-source");
-            source.index = 1;
+            source.index = 2;
             controller.Refresh();
             bool hiddenForIphone = root.Q("camera-settings").style.display == DisplayStyle.None;
             source.index = 0;

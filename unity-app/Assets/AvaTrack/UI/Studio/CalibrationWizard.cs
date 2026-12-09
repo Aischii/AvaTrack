@@ -81,10 +81,11 @@ namespace AvaTrack.UI.Studio
             // Step 1: source.
             _sourcePage = new VisualElement { name = "wizard-source" };
             _sourcePage.AddToClassList("wizard-source");
-            AddSourceOption("wizard-source-webcam", "Webcam", "Face, body and hands from your webcam.", 0);
-            AddSourceOption("wizard-source-iphone", "iPhone (iFacialMocap) only",
-                "Face from your iPhone. The body follows your head with gentle breathing; the webcam stays off.", 1);
-            AddSourceOption("wizard-source-hybrid", "Hybrid (iPhone + webcam)", "Face from your iPhone, body and hands from your webcam.", 2);
+            AddSourceOption("wizard-source-auto", "Auto (recommended)",
+                "Uses everything available: webcam for body and hands, and your iPhone face whenever iFacialMocap is connected, switching smoothly.", 0);
+            AddSourceOption("wizard-source-webcam", "Webcam only", "Face, body and hands from your webcam; ignores the iPhone.", 1);
+            AddSourceOption("wizard-source-iphone", "iPhone only (iFacialMocap)",
+                "Face from your iPhone. The body follows your head with gentle breathing; the webcam stays off.", 2);
             card.Add(_sourcePage);
 
             // Steps 2-3: live camera.
@@ -205,7 +206,7 @@ namespace AvaTrack.UI.Studio
         public void ChooseSource(int index)
         {
             _setSourceIndex?.Invoke(index);
-            var mode = index == 1 ? TrackingSourceMode.IPhoneOnly : index == 2 ? TrackingSourceMode.Hybrid : TrackingSourceMode.WebcamOnly;
+            var mode = StudioUIController.ModeFromSourceIndex(index);
             _session.StartTracking(mode);
             _session.SuppressAutoCalibrate();
             GoTo(mode == TrackingSourceMode.IPhoneOnly ? Step.Face : Step.Pose);

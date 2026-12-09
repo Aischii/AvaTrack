@@ -508,6 +508,9 @@ namespace AvaTrack.UI.Studio
         public static readonly string[] CameraResolutionLabels = { "640 × 480", "1280 × 720", "1920 × 1080" };
 
         public MediaPipeTrackingSource Webcam => _webcam;
+
+        /// <summary>Face source the Tracking Kit is using right now ("iPhone", "Webcam" or "none").</summary>
+        public string ActiveFaceSource => _router != null && IsTracking ? _router.ActiveFaceSource : "none";
         public string[] CameraDevices => MediaPipeTrackingSource.DeviceNames();
 
         /// <summary>The chosen webcam name ("" = first camera). Switching reopens an open camera.</summary>

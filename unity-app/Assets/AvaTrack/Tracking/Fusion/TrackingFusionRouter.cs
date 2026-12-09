@@ -1,6 +1,7 @@
 using System;
 using AvaTrack.Core.Tracking;
 using AvaTrack.Tracking.Calibration;
+using AvaTrack.Tracking.MediaPipe;
 using UnityEngine;
 
 namespace AvaTrack.Tracking.Fusion
@@ -164,7 +165,13 @@ namespace AvaTrack.Tracking.Fusion
                 _rawBody.HeadRotation = Quaternion.Inverse(neck) * _rawFace.HeadRotation;
             }
             bool webcamFace = ActiveMode == TrackingSourceMode.WebcamOnly || IsUsingIPhoneFailover;
-            if (hasFace && webcamFace) FaceShaping.Apply(_rawFace.Blendshapes, FaceStrength);
+            if (hasFace && webcamFace)
+            {
+                FaceShaping.Apply(_rawFace.Blendshapes, FaceStrength);
+                _rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft] = FaceKit.EyeOpenCorrection(_rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkLeft]);
+                _rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkRight] = FaceKit.EyeOpenCorrection(_rawFace.Blendshapes[(int)ArkitBlendshape.EyeBlinkRight]);
+            }
+            if (hasFace) CrossFadeFaceSource(currentTimeSeconds);
             ApplyLipSyncBlend(_rawFace);
             ApplyMotionStyle(_rawFace, _rawBody);
 
@@ -187,6 +194,46 @@ namespace AvaTrack.Tracking.Fusion
                     Math.Max(_rawBody.LeftHand.TimestampSeconds, _rawBody.RightHand.TimestampSeconds));
                 Interpolator.Body(outBody, stamp, currentTimeSeconds);
             }
+        }
+
+        /// <summary>Seconds over which the face blends when the Auto source switches between iPhone and webcam.</summary>
+        public const double SourceCrossFadeSeconds = 0.25;
+        private readonly UnifiedFaceFrame _lastFace = new UnifiedFaceFrame();
+        private readonly UnifiedFaceFrame _fadeFrom = new UnifiedFaceFrame();
+        private bool _haveLastFace, _lastWasWebcam;
+        private double _fadeStart = -1;
+
+        /// <summary>Which face is in use: "iPhone", "Webcam" or "none".</summary>
+        public string ActiveFaceSource { get; private set; } = "none";
+
+        private void CrossFadeFaceSource(double now)
+        {
+            bool webcam = ActiveMode == TrackingSourceMode.WebcamOnly || IsUsingIPhoneFailover;
+            ActiveFaceSource = webcam ? "Webcam" : "iPhone";
+            if (_haveLastFace && webcam != _lastWasWebcam)
+            {
+                CopyFace(_lastFace, _fadeFrom);
+                _fadeStart = now;
+            }
+            _lastWasWebcam = webcam;
+            if (_fadeStart >= 0)
+            {
+                float t = (float)((now - _fadeStart) / SourceCrossFadeSeconds);
+                if (t >= 1f) _fadeStart = -1;
+                else BlendFace(_fadeFrom, _rawFace, Mathf.SmoothStep(0f, 1f, t));
+            }
+            CopyFace(_rawFace, _lastFace);
+            _haveLastFace = true;
+        }
+
+        /// <summary>Writes from→to at <paramref name="t"/> into <paramref name="to"/>.</summary>
+        public static void BlendFace(UnifiedFaceFrame from, UnifiedFaceFrame to, float t)
+        {
+            for (int i = 0; i < to.Blendshapes.Length; i++) to.Blendshapes[i] = Mathf.Lerp(from.Blendshapes[i], to.Blendshapes[i], t);
+            to.HeadRotation = Quaternion.Slerp(from.HeadRotation, to.HeadRotation, t);
+            to.HeadPosition = Vector3.Lerp(from.HeadPosition, to.HeadPosition, t);
+            to.LeftEyeRotation = Quaternion.Slerp(from.LeftEyeRotation, to.LeftEyeRotation, t);
+            to.RightEyeRotation = Quaternion.Slerp(from.RightEyeRotation, to.RightEyeRotation, t);
         }
 
         private bool ResolveFaceSource(double currentTimeSeconds)
@@ -274,6 +321,20 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             bool gotBody = _webcamBody != null && _webcamBody.TryReadLatestBodyFrame(_rawBody) && _rawBody.IsValid;
+            if (!gotBody && ActiveMode == TrackingSourceMode.Hybrid && _rawFace.IsValid)
+            {
+                // Auto with no body from the webcam (no camera, or out of frame): follow the head and breathe.
+                _rawBody.SpineRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.15f) * Breath(0.6f);
+                _rawBody.ChestRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.25f) * Breath(1.2f);
+                _rawBody.NeckRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.4f);
+                _rawBody.HeadRotation = _rawFace.HeadRotation;
+                _rawBody.LeftUpperArmRotation = Quaternion.Euler(0f, 0f, 65f);
+                _rawBody.RightUpperArmRotation = Quaternion.Euler(0f, 0f, -65f);
+                _rawBody.LeftLowerArmRotation = Quaternion.identity;
+                _rawBody.RightLowerArmRotation = Quaternion.identity;
+                _rawBody.IsValid = true;
+                return true;
+            }
             return gotBody;
         }
 

@@ -123,13 +123,13 @@ Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCa
   - [x] Fingertip gating: fingers relax when fingertips leave the frame; wrist and arm stay tracked.
   - [x] Hand-over-face hold: last good face kept up to 2 s.
   - [x] Tracker modes Fluid / Smooth (30/s) / Eco (20/s) with reduced hand search.
-- **Phase 2 — Fused Tracking Kit**
-  - [ ] One solver, no source picker: per body part (head, eyes, mouth, brows, body, each hand) pick the best available signal each frame by confidence and freshness; Advanced can force a source.
-  - [ ] iPhone ↔ webcam face hand-over folds into the kit (no separate Hybrid mode).
-  - [ ] Blink stabilizer: past a head-yaw threshold the hidden eye follows the visible one; optional no-wink.
-  - [ ] Gaze from iris position relative to an estimated eyeball centre.
-  - [ ] Head pose cross-check: PnP fit of face landmarks to a 3D face model, blended with MediaPipe's matrix.
-  - [ ] Eye-open correction, match both eyes, per-blendshape maximum per avatar.
+- **Phase 2 — Fused Tracking Kit** *(done)*
+  - [x] Auto source (default): all inputs run; face from the iPhone when fresh, else the webcam, with a 0.25 s cross-fade; body from the webcam, or head-follow and breathing when there is none. "Webcam only" / "iPhone only" remain as forced choices. Per-part scoring across more inputs comes with VMC and OpenSeeFace.
+  - [x] iPhone ↔ webcam face hand-over folds into the kit (no separate Hybrid mode).
+  - [x] Blink stabilizer: past a head-yaw threshold the hidden eye follows the visible one; optional no-wink.
+  - [x] Gaze from iris position relative to an estimated eyeball centre.
+  - [x] Head pose cross-check: a head rotation built from face points rejects single-frame spikes in MediaPipe's matrix (a lighter stand-in for a full PnP fit).
+  - [x] Eye-open correction, match both eyes, per-avatar face limit sliders (Face tab).
 - **Phase 3 — Expressions**
   - [ ] Expression capture in the Face tab (neutral, smile, sad, angry, surprised; per user).
   - [ ] Expression hotkeys (with modifiers and numpad).

@@ -14,6 +14,7 @@ namespace AvaTrack.Tracking.MediaPipe
         public double t;
         public float[] weights = new float[(int)ArkitBlendshape.Count];
         public float[] matrix; // 16 column-major values, or null
+        public Vector3[] points; // FaceKit.KeyIndices image points (normalised), or null without the iris model
     }
 
     /// <summary>Raw pose result: 33 world landmarks (MediaPipe axes, metres) and their visibility.</summary>
@@ -63,6 +64,18 @@ namespace AvaTrack.Tracking.MediaPipe
                 if (ArkitBlendshapeNames.TryParseName(cat.categoryName, out ArkitBlendshape shape))
                 {
                     sample.weights[(int)shape] = cat.score;
+                }
+            }
+
+            if (result.faceLandmarks != null && result.faceLandmarks.Count > 0 && result.faceLandmarks[0].landmarks != null
+                && result.faceLandmarks[0].landmarks.Count >= 478)
+            {
+                var lm = result.faceLandmarks[0].landmarks;
+                sample.points = new Vector3[FaceKit.KeyIndices.Length];
+                for (int i = 0; i < FaceKit.KeyIndices.Length; i++)
+                {
+                    var p = lm[FaceKit.KeyIndices[i]];
+                    sample.points[i] = new Vector3(p.x, p.y, p.z);
                 }
             }
 

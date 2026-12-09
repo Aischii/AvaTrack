@@ -1,3 +1,4 @@
+using System;
 using AvaTrack.Core.Tracking;
 using UnityEngine;
 
@@ -93,8 +94,29 @@ namespace AvaTrack.Tracking.MediaPipe
                 for (int i = 0; i < 16; i++) mm[i] = sample.matrix[i];
                 m = mm;
             }
-            return MediaPipeRigSolver.ApplyFaceData(sample.weights, m, target, sample.t, Mirror);
+            float[] w = sample.weights;
+            if (sample.points != null && UseFaceKit)
+            {
+                Array.Copy(sample.weights, _faceWeights, _faceWeights.Length);
+                w = _faceWeights;
+                FaceKit.StabilizeBlink(sample.points, w);
+                FaceKit.MatchEyes(w);
+                FaceKit.ApplyGaze(sample.points, w);
+            }
+            if (!MediaPipeRigSolver.ApplyFaceData(w, m, target, sample.t, Mirror)) return false;
+            if (UseFaceKit)
+            {
+                bool geo = FaceKit.GeometricHead(sample.points, ImageAspect, out Quaternion g);
+                target.HeadRotation = _headGuard.Filter(target.HeadRotation, geo, g);
+            }
+            return true;
         }
+
+        /// <summary>Tracking Kit face solving (iris gaze, blink stabilizer, matched eyes, head guard). On by default.</summary>
+        public bool UseFaceKit { get; set; } = true;
+        private readonly float[] _faceWeights = new float[(int)ArkitBlendshape.Count];
+        private readonly FaceKit.HeadGuard _headGuard = new FaceKit.HeadGuard();
+        public int HeadGlitchesRejected => _headGuard.Rejected;
 
         public bool SolvePose(PoseSample sample, UnifiedUpperBodyFrame target)
         {

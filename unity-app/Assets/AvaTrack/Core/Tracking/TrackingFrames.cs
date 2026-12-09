@@ -5,6 +5,7 @@ namespace AvaTrack.Core.Tracking
 {
     public enum TrackingSourceMode
     {
+        // Hybrid is the Tracking Kit's "Auto": every input runs, each part uses the best fresh signal.
         WebcamOnly = 0,
         IPhoneOnly = 1,
         Hybrid = 2

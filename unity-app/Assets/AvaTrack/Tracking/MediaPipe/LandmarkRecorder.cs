@@ -87,7 +87,7 @@ namespace AvaTrack.Tracking.MediaPipe
         public void Add(FaceSample s)
         {
             if (s == null || !Accept(s.t)) return;
-            Enqueue("face", s.t, new { w = s.weights, m = s.matrix });
+            Enqueue("face", s.t, new { w = s.weights, m = s.matrix, k = s.points != null ? Flat(s.points) : null });
             Interlocked.Increment(ref _faceSamples);
         }
 
@@ -192,6 +192,11 @@ namespace AvaTrack.Tracking.MediaPipe
                 {
                     case "face":
                         var face = new FaceSample { t = t, weights = o["w"].ToObject<float[]>(), matrix = o["m"]?.Type == JTokenType.Null ? null : o["m"]?.ToObject<float[]>() };
+                        if (o["k"] != null && o["k"].Type == JTokenType.Array)
+                        {
+                            face.points = new Vector3[FaceKit.KeyIndices.Length];
+                            Unflat(o["k"].ToObject<float[]>(), face.points);
+                        }
                         entries.Add(new Entry { T = t, Face = face });
                         break;
                     case "pose":

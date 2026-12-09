@@ -97,7 +97,7 @@
                     <ui:VisualElement class="option-card">
                         <ui:Label text="Tracking source" class="option-title" />
                         <ui:DropdownField name="tracking-source" />
-                        <ui:Label text="Webcam tracks face, body and hands. iPhone (iFacialMocap) gives the sharpest face; Hybrid uses both." class="option-help" />
+                        <ui:Label text="Auto uses every input at once and picks the best per part: iPhone face when connected, webcam for the rest. Force one source only if Auto picks wrong." class="option-help" />
                         <ui:VisualElement name="camera-settings">
                             <ui:Label text="Camera" class="option-subtitle" />
                             <ui:DropdownField name="camera-device" />
@@ -157,6 +157,15 @@
                         <ui:Label text="Face strength" class="option-title" />
                         <ui:Slider name="face-strength" low-value="50" high-value="150" value="100" show-input-field="true" />
                         <ui:Label text="How strongly webcam expressions reach the avatar. Lower it if eyes or mouth move too much. iPhone faces are not affected." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Limits for this avatar" class="option-title" />
+                        <ui:Slider name="limit-eyelids" label="Eyelids" low-value="20" high-value="100" value="85" show-input-field="true" />
+                        <ui:Slider name="limit-gaze" label="Eye movement" low-value="20" high-value="100" value="100" show-input-field="true" />
+                        <ui:Slider name="limit-brows" label="Brows" low-value="20" high-value="100" value="100" show-input-field="true" />
+                        <ui:Slider name="limit-mouthOpen" label="Mouth open" low-value="20" high-value="100" value="85" show-input-field="true" />
+                        <ui:Slider name="limit-mouthLateral" label="Smile / mouth sides" low-value="20" high-value="100" value="80" show-input-field="true" />
+                        <ui:Label text="The most each part of this avatar's face may move, in percent. Lower one if that part stretches or clips on this model. Saved per avatar." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card">
                         <ui:Label text="Expression calibration" class="option-title" />

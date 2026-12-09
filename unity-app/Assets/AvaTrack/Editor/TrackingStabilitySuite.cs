@@ -72,6 +72,7 @@ namespace AvaTrack.Editor
             VisemeChecks();
             InterpolationChecks();
             TrackingFeelChecks();
+            FaceKitChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -184,6 +185,94 @@ namespace AvaTrack.Editor
 
         /// <summary>Elbows out of frame, right hand raised beside the face: the arm comes from the hand.</summary>
         /// <summary>15 fps camera, 120 fps app: the head steps 6 deg per camera frame; output should glide.</summary>
+        private static Vector3[] EyePoints(float irisDx, float irisDy, float rightWidth = 0.06f, float leftWidth = 0.06f)
+        {
+            var k = new Vector3[FaceKit.KeyIndices.Length];
+            // Unmirrored image: the person's right eye sits on the image left.
+            float rc = 0.42f, lc = 0.58f, y = 0.40f;
+            k[FaceKit.ROuter] = new Vector3(rc - rightWidth / 2, y, 0); k[FaceKit.RInner] = new Vector3(rc + rightWidth / 2, y, 0);
+            k[FaceKit.RUpper] = new Vector3(rc, y - 0.01f, 0); k[FaceKit.RLower] = new Vector3(rc, y + 0.01f, 0);
+            k[FaceKit.RIris] = new Vector3(rc + irisDx * rightWidth / 2, y + irisDy * rightWidth / 2, 0);
+            k[FaceKit.LInner] = new Vector3(lc - leftWidth / 2, y, 0); k[FaceKit.LOuter] = new Vector3(lc + leftWidth / 2, y, 0);
+            k[FaceKit.LUpper] = new Vector3(lc, y - 0.01f, 0); k[FaceKit.LLower] = new Vector3(lc, y + 0.01f, 0);
+            k[FaceKit.LIris] = new Vector3(lc + irisDx * leftWidth / 2, y + irisDy * leftWidth / 2, 0);
+            k[FaceKit.Nose] = new Vector3(0.5f, 0.47f, -0.05f); k[FaceKit.Chin] = new Vector3(0.5f, 0.6f, 0); k[FaceKit.Forehead] = new Vector3(0.5f, 0.28f, 0);
+            return k;
+        }
+
+        private static void FaceKitChecks()
+        {
+            float W(float[] w, ArkitBlendshape s) => w[(int)s];
+
+            // Iris toward the image right (the person's left): left eye looks out, right eye looks in.
+            var w = new float[(int)ArkitBlendshape.Count];
+            FaceKit.ApplyGaze(EyePoints(0.35f, 0f), w);
+            Check(W(w, ArkitBlendshape.EyeLookOutLeft) > 0.3f && W(w, ArkitBlendshape.EyeLookInRight) > 0.3f
+                  && W(w, ArkitBlendshape.EyeLookInLeft) < 0.01f && W(w, ArkitBlendshape.EyeLookOutRight) < 0.01f,
+                "iris gaze: looking to the person's left drives LookOutLeft and LookInRight");
+            w = new float[(int)ArkitBlendshape.Count];
+            FaceKit.ApplyGaze(EyePoints(0f, 0.3f), w);
+            bool down = W(w, ArkitBlendshape.EyeLookDownLeft) > 0.3f && W(w, ArkitBlendshape.EyeLookUpLeft) < 0.01f;
+            w = new float[(int)ArkitBlendshape.Count];
+            w[(int)ArkitBlendshape.EyeBlinkLeft] = 0.9f; w[(int)ArkitBlendshape.EyeLookOutLeft] = 0.05f;
+            FaceKit.ApplyGaze(EyePoints(0.35f, 0f), w);
+            Check(down && Mathf.Approximately(W(w, ArkitBlendshape.EyeLookOutLeft), 0.05f),
+                "iris gaze: iris low looks down; a closing eye keeps the model's look value");
+
+            // Blink stabilizer: the right eye is foreshortened (head turned), so it copies the left.
+            w = new float[(int)ArkitBlendshape.Count];
+            w[(int)ArkitBlendshape.EyeBlinkRight] = 0.8f; w[(int)ArkitBlendshape.EyeBlinkLeft] = 0.1f;
+            FaceKit.StabilizeBlink(EyePoints(0f, 0f, 0.025f, 0.06f), w);
+            bool copied = Mathf.Approximately(W(w, ArkitBlendshape.EyeBlinkRight), 0.1f);
+            w[(int)ArkitBlendshape.EyeBlinkRight] = 0.8f;
+            FaceKit.StabilizeBlink(EyePoints(0f, 0f), w);
+            Check(copied && Mathf.Approximately(W(w, ArkitBlendshape.EyeBlinkRight), 0.8f),
+                "blink stabilizer: a far-turned eye copies the near eye; a frontal face is left alone");
+
+            w = new float[(int)ArkitBlendshape.Count];
+            w[(int)ArkitBlendshape.EyeBlinkLeft] = 0.3f; w[(int)ArkitBlendshape.EyeBlinkRight] = 0.4f;
+            FaceKit.MatchEyes(w);
+            bool matched = Mathf.Approximately(W(w, ArkitBlendshape.EyeBlinkLeft), 0.35f) && Mathf.Approximately(W(w, ArkitBlendshape.EyeBlinkRight), 0.35f);
+            w[(int)ArkitBlendshape.EyeBlinkLeft] = 0f; w[(int)ArkitBlendshape.EyeBlinkRight] = 0.9f;
+            FaceKit.MatchEyes(w);
+            Check(matched && Mathf.Approximately(W(w, ArkitBlendshape.EyeBlinkRight), 0.9f), "match both eyes: near-equal blinks merge, a real wink stays");
+            Check(FaceKit.EyeOpenCorrection(0.08f) == 0f && FaceKit.EyeOpenCorrection(0.62f) == 1f && Mathf.Abs(FaceKit.EyeOpenCorrection(0.35f) - 0.5f) < 0.01f,
+                "eye-open correction: under 0.1 is open, 0.6+ is fully closed");
+
+            // Head guard: a one-frame 20° spike the face points don't show is mostly rejected; a real turn passes.
+            var guard = new FaceKit.HeadGuard();
+            Quaternion g0 = Quaternion.identity;
+            guard.Filter(Quaternion.identity, true, g0);
+            Quaternion spike = guard.Filter(Quaternion.Euler(0f, 20f, 0f), true, g0);
+            var guard2 = new FaceKit.HeadGuard();
+            guard2.Filter(Quaternion.identity, true, g0);
+            Quaternion turn = guard2.Filter(Quaternion.Euler(0f, 8f, 0f), true, Quaternion.Euler(0f, 7f, 0f));
+            Check(Quaternion.Angle(Quaternion.identity, spike) < 5f && Quaternion.Angle(turn, Quaternion.Euler(0f, 8f, 0f)) < 0.01f,
+                $"head cross-check: a spike the points don't confirm is damped ({Quaternion.Angle(Quaternion.identity, spike):F1}°), a real turn passes");
+            Vector3[] tilted = EyePoints(0f, 0f);
+            tilted[FaceKit.Chin] += new Vector3(0.04f, 0f, 0f);
+            bool built = FaceKit.GeometricHead(EyePoints(0f, 0f), 4f / 3f, out Quaternion gh);
+            FaceKit.GeometricHead(tilted, 4f / 3f, out Quaternion gt);
+            Check(built && Quaternion.Angle(gh, gt) > 3f, $"geometric head follows the face points (tilt {Quaternion.Angle(gh, gt):F1}°)");
+
+            // Source cross-fade.
+            var a = new UnifiedFaceFrame(); var b = new UnifiedFaceFrame();
+            a.Blendshapes[(int)ArkitBlendshape.JawOpen] = 1f; a.HeadRotation = Quaternion.Euler(0f, 30f, 0f);
+            TrackingFusionRouter.BlendFace(a, b, 0.5f);
+            Check(Mathf.Approximately(b.Blendshapes[(int)ArkitBlendshape.JawOpen], 0.5f) && Mathf.Abs(Quaternion.Angle(b.HeadRotation, Quaternion.identity) - 15f) < 0.1f,
+                "Auto source cross-fade blends face and head halfway at t=0.5");
+
+            // Recorder keeps face points.
+            string tmp = Path.Combine(Path.GetTempPath(), "avt-facekit.avtrec");
+            using (var rec = new LandmarkRecorder(tmp, 10f))
+            {
+                rec.Add(new FaceSample { t = 1.0, points = EyePoints(0.2f, 0f), matrix = null });
+            }
+            var loaded = LandmarkRecorder.Load(tmp);
+            Check(loaded.Any(e => e.Face != null && e.Face.points != null && Mathf.Abs(e.Face.points[FaceKit.LIris].x - EyePoints(0.2f, 0f)[FaceKit.LIris].x) < 1e-4f),
+                "recordings keep the face points for replay");
+        }
+
         private static void TrackingFeelChecks()
         {
             // Smoothest is calmer than Slow.

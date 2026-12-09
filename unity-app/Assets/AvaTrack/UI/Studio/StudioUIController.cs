@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using AvaTrack.Core.Outputs;
+using AvaTrack.Core.Profiles;
 using AvaTrack.Core.Tracking;
 using AvaTrack.Tracking.MediaPipe;
 using UnityEngine;
@@ -34,7 +35,11 @@ namespace AvaTrack.UI.Studio
         private const string TabPref = "AvaTrack.PanelTab";
         private const string PanelPref = "AvaTrack.PanelCollapsed";
 
-        private static readonly string[] TrackingChoices = { "Webcam", "iPhone (iFacialMocap)", "Hybrid (iPhone + webcam)" };
+        /// <summary>Source dropdown order: Auto first (the Tracking Kit), then forced sources.</summary>
+        private static readonly string[] TrackingChoices = { "Auto (best available)", "Webcam only", "iPhone only (iFacialMocap)" };
+
+        public static TrackingSourceMode ModeFromSourceIndex(int index) =>
+            index == 1 ? TrackingSourceMode.WebcamOnly : index == 2 ? TrackingSourceMode.IPhoneOnly : TrackingSourceMode.Hybrid;
         private static readonly string[] ResolutionChoices = { "720p", "1080p", "1440p", "4K" };
         private static readonly string[] BackgroundChoices = { "Transparent", "Solid", "Green screen", "Blue screen", "Studio gray" };
 
@@ -178,6 +183,11 @@ namespace AvaTrack.UI.Studio
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
+            foreach (string group in LimitGroups)
+            {
+                string g = group;
+                _root.Q<Slider>("limit-" + g)?.RegisterValueChangedCallback(e => SetLimit(g, e.newValue / 100f));
+            }
             var trackerMode = _root.Q<DropdownField>("tracker-mode");
             if (trackerMode != null)
             {
@@ -295,10 +305,49 @@ namespace AvaTrack.UI.Studio
             MarkActivity();
         }
 
+        public static readonly string[] LimitGroups = { "eyelids", "gaze", "brows", "mouthOpen", "mouthLateral" };
+        private string _limitsFor;
+        private float _limitsSaveAt = -1f;
+
+        private static RangePair LimitPair(FaceRangeSettings r, string group) => group switch
+        {
+            "eyelids" => r.eyelids,
+            "gaze" => r.gaze,
+            "brows" => r.brows,
+            "mouthOpen" => r.mouthOpen,
+            _ => r.mouthLateral,
+        };
+
+        /// <summary>Sets one face-limit group's maximum for the loaded avatar (saved shortly after).</summary>
+        public void SetLimit(string group, float max)
+        {
+            if (_session == null || !_session.HasAvatar || _session.Host.Profile == null) return;
+            RangePair pair = LimitPair(_session.Host.RangeSettings, group);
+            pair.max = Mathf.Clamp(max, 0.2f, 1f);
+            _limitsSaveAt = Time.realtimeSinceStartup + 1f;
+        }
+
+        private void RefreshLimits()
+        {
+            string key = _session.HasAvatar ? _session.AvatarPath : null;
+            if (_limitsSaveAt > 0f && Time.realtimeSinceStartup >= _limitsSaveAt)
+            {
+                _limitsSaveAt = -1f;
+                _session.Host.SaveProfile();
+            }
+            foreach (string g in LimitGroups) _root.Q("limit-" + g)?.SetEnabled(key != null);
+            if (key == _limitsFor) return;
+            _limitsFor = key;
+            if (key == null) return;
+            FaceRangeSettings r = _session.Host.RangeSettings;
+            foreach (string g in LimitGroups) _root.Q<Slider>("limit-" + g)?.SetValueWithoutNotify(LimitPair(r, g).max * 100f);
+        }
+
         private string BuildStatusText(bool tracking)
         {
             if (!tracking) return "Tracking is off.";
-            var lines = new List<string> { $"Source: {_session.TrackingMode}" };
+            string mode = _session.TrackingMode == TrackingSourceMode.Hybrid ? "Auto" : _session.TrackingMode.ToString();
+            var lines = new List<string> { $"Source: {mode} · face from {_session.ActiveFaceSource}" };
             MediaPipeTrackingSource cam = _session.Webcam;
             if (cam != null && cam.IsRunning)
             {
@@ -499,9 +548,7 @@ namespace AvaTrack.UI.Studio
             }
 
             int index = _root.Q<DropdownField>("tracking-source")?.index ?? 0;
-            var mode = index == 1 ? TrackingSourceMode.IPhoneOnly
-                : index == 2 ? TrackingSourceMode.Hybrid
-                : TrackingSourceMode.WebcamOnly;
+            var mode = ModeFromSourceIndex(index);
             _session.StartTracking(mode);
         }
 
@@ -609,12 +656,13 @@ namespace AvaTrack.UI.Studio
             _root.Q("tracking-start-btn")?.EnableInClassList("is-live", tracking);
             _root.Q("tracking-source")?.SetEnabled(!tracking);
             int sourceIndex = _root.Q<DropdownField>("tracking-source")?.index ?? 0;
-            Show("camera-settings", sourceIndex != 1);
+            Show("camera-settings", sourceIndex != 2);
             RefreshCameraChoices();
             _root.Q<Toggle>("show-preview-toggle")?.SetValueWithoutNotify(Preview != null && Preview.IsOpen);
             SetText("panel-away-btn", _session.AwayMode ? "Back from away" : "Away mode");
             _root.Q("panel-away-btn")?.EnableInClassList("is-live", _session.AwayMode);
             SetText("status-detail", BuildStatusText(tracking));
+            RefreshLimits();
             SetText("iphone-endpoint", $"iFacialMocap: {_session.IPhoneEndpoint}");
             bool recording = _session.IsRecordingLandmarks;
             SetText("record-status", recording ? $"Recording… {Mathf.RoundToInt(_session.RecordingProgress * 100f)}% (click again to stop)"
