@@ -43,20 +43,43 @@ namespace AvaTrack.Tracking.MediaPipe
                 return false;
             }
 
-            target.Clear();
+            var weights = new float[(int)ArkitBlendshape.Count];
             for (int i = 0; i < categories.Count; i++)
             {
                 Category cat = categories[i];
                 if (ArkitBlendshapeNames.TryParseName(cat.categoryName, out ArkitBlendshape shape))
                 {
-                    ArkitBlendshape resolved = mirror ? MirrorBlendshape(shape) : shape;
-                    target.SetWeight(resolved, cat.score);
+                    weights[(int)shape] = cat.score;
                 }
             }
 
-            if (result.facialTransformationMatrixes != null && result.facialTransformationMatrixes.Count > 0)
+            Matrix4x4? matrix = result.facialTransformationMatrixes != null && result.facialTransformationMatrixes.Count > 0
+                ? result.facialTransformationMatrixes[0]
+                : (Matrix4x4?)null;
+            return ApplyFaceData(weights, matrix, target, timestampSeconds, mirror);
+        }
+
+        /// <summary>Face solve from raw data: ARKit-indexed weights (camera view, not mirrored) and the transform matrix.</summary>
+        public static bool ApplyFaceData(
+            float[] arkitWeights,
+            Matrix4x4? matrix,
+            UnifiedFaceFrame target,
+            double timestampSeconds,
+            bool mirror = true)
+        {
+            if (target == null || arkitWeights == null) return false;
+
+            target.Clear();
+            for (int i = 0; i < arkitWeights.Length && i < (int)ArkitBlendshape.Count; i++)
             {
-                Matrix4x4 m = result.facialTransformationMatrixes[0];
+                var shape = (ArkitBlendshape)i;
+                ArkitBlendshape resolved = mirror ? MirrorBlendshape(shape) : shape;
+                target.SetWeight(resolved, arkitWeights[i]);
+            }
+
+            if (matrix.HasValue)
+            {
+                Matrix4x4 m = matrix.Value;
                 if (IsFiniteMatrix(m))
                 {
                     Vector3 forward = new Vector3(m.m02, m.m12, -m.m22);
@@ -152,7 +175,8 @@ namespace AvaTrack.Tracking.MediaPipe
             double timestampSeconds,
             float distanceToCameraCm = 80f,
             bool mirror = true,
-            bool allowForwardBack = true)
+            bool allowForwardBack = true,
+            IReadOnlyList<float> visibility = null)
         {
             if (target == null || pts == null || pts.Count <= PoseRightHip)
             {
@@ -179,6 +203,12 @@ namespace AvaTrack.Tracking.MediaPipe
                 (lHip, rHip) = (rHip, lHip);
                 (lEar, rEar) = (rEar, lEar);
             }
+
+            // Arm visibility (elbow and wrist both on screen), per avatar side after mirroring.
+            float camLeftArm = Mathf.Min(Vis(visibility, PoseLeftElbow), Vis(visibility, PoseLeftWrist));
+            float camRightArm = Mathf.Min(Vis(visibility, PoseRightElbow), Vis(visibility, PoseRightWrist));
+            target.LeftArmVisibility = mirror ? camRightArm : camLeftArm;
+            target.RightArmVisibility = mirror ? camLeftArm : camRightArm;
 
             Vector3 hipCenter = (lHip + rHip) * 0.5f;
             Vector3 shoulderCenter = (lShoulder + rShoulder) * 0.5f;
@@ -335,9 +365,18 @@ namespace AvaTrack.Tracking.MediaPipe
             }
 
             target.IsTracked = true;
-            target.Confidence = 1.0f;
+            target.Confidence = 1.0f; // callers with a detection score overwrite this
             return true;
         }
+
+        private static float Vis(IReadOnlyList<float> visibility, int index) =>
+            visibility != null && index < visibility.Count && !float.IsNaN(visibility[index]) ? Mathf.Clamp01(visibility[index]) : 1f;
+
+        /// <summary>Raw MediaPipe world/hand point (x right, y down) to AvaTrack space (y up), optionally mirrored.</summary>
+        public static Vector3 PoseToUnity(Vector3 raw, bool mirror) =>
+            FiniteOrZero(new Vector3(mirror ? -raw.x : raw.x, -raw.y, -raw.z));
+
+        public static Vector3 HandToUnity(Vector3 raw) => FiniteOrZero(new Vector3(raw.x, -raw.y, -raw.z));
 
         private static ArkitBlendshape MirrorBlendshape(ArkitBlendshape shape)
         {

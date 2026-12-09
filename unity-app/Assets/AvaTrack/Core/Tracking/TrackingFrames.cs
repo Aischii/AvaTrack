@@ -74,6 +74,12 @@ namespace AvaTrack.Core.Tracking
     {
         public bool IsTracked { get; set; }
         public float Confidence { get; set; }
+
+        /// <summary>How much of the tracked pose to apply (1 = fully, 0 = rest pose); eased by the router.</summary>
+        public float Weight { get; set; } = 1f;
+
+        /// <summary>Capture time of the detection this pose came from.</summary>
+        public double TimestampSeconds { get; set; }
         public Quaternion WristRotation { get; set; } = Quaternion.identity;
         public Vector3 WristPosition { get; set; } = Vector3.zero;
 
@@ -89,6 +95,8 @@ namespace AvaTrack.Core.Tracking
         {
             IsTracked = false;
             Confidence = 0f;
+            Weight = 1f;
+            TimestampSeconds = 0;
             WristRotation = Quaternion.identity;
             WristPosition = Vector3.zero;
             for (int i = 0; i < FingerRotations.Length; i++)
@@ -116,6 +124,10 @@ namespace AvaTrack.Core.Tracking
         public Quaternion RightShoulderRotation { get; set; } = Quaternion.identity;
         public Quaternion RightUpperArmRotation { get; set; } = Quaternion.identity;
         public Quaternion RightLowerArmRotation { get; set; } = Quaternion.identity;
+
+        /// <summary>Pose-model visibility (0..1) of each elbow+wrist; low means the arm left the frame.</summary>
+        public float LeftArmVisibility { get; set; } = 1f;
+        public float RightArmVisibility { get; set; } = 1f;
 
         public HandPoseFrame LeftHand { get; } = new HandPoseFrame();
         public HandPoseFrame RightHand { get; } = new HandPoseFrame();

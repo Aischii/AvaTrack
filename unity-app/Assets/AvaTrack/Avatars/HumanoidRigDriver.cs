@@ -132,16 +132,19 @@ namespace AvaTrack.Avatars
                 return;
             }
 
-            if (hand == null || !hand.IsTracked)
+            if (hand == null || !hand.IsTracked || hand.Weight <= 0f)
             {
                 return;
             }
+
+            float weight = Mathf.Clamp01(hand.Weight);
 
             for (int finger = 0; finger < 5; finger++)
             {
                 for (int joint = 0; joint < 3; joint++)
                 {
-                    Quaternion delta = hand.FingerRotations[finger * 3 + joint];
+                    // Weight < 1 while a lost hand eases back to the rest pose (or a new one eases in).
+                    Quaternion delta = Quaternion.Slerp(Quaternion.identity, hand.FingerRotations[finger * 3 + joint], weight);
                     if (delta == Quaternion.identity)
                     {
                         continue;

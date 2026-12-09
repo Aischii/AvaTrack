@@ -89,6 +89,17 @@ Reports are written to `unity-app/artifacts/verification/*.json`.
 - [x] Start menu on every launch (docs/02 §2.0): title, CC0 Quaternius mannequin that idles and walks a loop around a round stage, Select folder (avatar library card strip with embedded thumbnails, `AvatarLibrary`), Select avatar, Use last avatar (falls back to the next Recent file). Back to menu / Back to studio. The stage is on layer 29, culled from every output. Launch args `-avatrack-library <folder>` and `-avatrack-menu-walk` for screenshot checks. M3 suite now 81 checks.
 - **Not yet checked by hand**: the folder picker dialog, clicking library cards, mouse dragging in the viewport, dropdown popups and real webcam tracking (scripted runs can't click). Drag-and-drop of files onto the window is not implemented (Unity has no runtime OS drop event).
 
+### 3.1b Tracking stability pass — built and verified
+- [x] Rotation-aware 1-Euro filter (angular speed, slerp) replaces the per-component quaternion filter; now also covers all 15 finger joints and wrist position (previously unfiltered).
+- [x] Light 1-Euro smoothing on raw hand (21) and pose (33) landmarks before solving (`MediaPipeFrameAssembler`, shared by live tracking, recordings and tests).
+- [x] Soft dead zone on head (0.3°), eyes (0.5°), head position (1.5 mm) and blendshapes (0.015): steady when still, no step when motion starts.
+- [x] Hands: real handedness scores, presence/tracking thresholds raised to 0.6–0.65, fingers solved from metric 3D world landmarks, shown only after 3 confident samples, held 0.3 s when lost then eased to rest over 0.5 s (`TrackStabilizer`, `HandPoseFrame.Weight`). Arms do the same from pose elbow/wrist visibility. Fixed: a lost hand stayed frozen in its last pose; pose and hand callbacks shared one scratch frame across threads.
+- [x] Full pose model by default with automatic fallback to lite below 20 fps (toast). Webcam frames copied with `AsyncGPUReadback` into a ring of buffers instead of `GetPixels32` on the main thread.
+- [x] Tracking card (Advanced) → **Record still / Record moving**: 20 s of raw tracking points (no video) to `Documents/AvaTrack/Recordings`.
+- [x] `TrackingStabilitySuite.RunAll` (32 checks). Synthetic noise: head still-jitter 1.24 raw / 0.20 old → 0.09 °/frame with turn lag 167 → 133 ms; finger jitter with 3 mm landmark noise 13.7 → 1.9 °/frame; presence timing; recorder round-trip; async readback row order. Recordings found in either folder are replayed and reported raw vs old vs new.
+- **Not yet measured on a real webcam**: needs one "still" and one "moving" recording.
+- Next for hands (deferred): finger spread/splay and a proper thumb axis.
+
 ### 3.2 Remaining
 - [ ] Expression Radial Wheel (`Tab`) + Hand Gesture strip (`1`–`8`).
 - [ ] Advanced inspector content: range sliders, One-Euro tuning, webcam device/resolution, lip-sync mic.

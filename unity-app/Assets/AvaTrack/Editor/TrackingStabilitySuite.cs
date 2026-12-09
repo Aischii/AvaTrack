@@ -1,0 +1,630 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using AvaTrack.Core.Tracking;
+using AvaTrack.Tracking.Fusion;
+using AvaTrack.Tracking.MediaPipe;
+using Newtonsoft.Json;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Debug = UnityEngine.Debug;
+using Random = System.Random;
+
+namespace AvaTrack.Editor
+{
+    /// <summary>
+    /// Tracking stability pass (docs/03 §Stability): rotation-aware 1-Euro, landmark smoothing, dead zone,
+    /// hand/arm presence gating with hold-then-ease, frozen-hand fix, recorder round-trip, async readback row
+    /// order. Synthetic noise gives pass/fail numbers; real recordings (Tracking card → Record still / Record
+    /// moving, saved to Documents/AvaTrack/Recordings or artifacts/tracking-clips) are replayed through the same
+    /// pipeline and reported raw vs old vs new.
+    /// </summary>
+    public static class TrackingStabilitySuite
+    {
+        private const double Dt = 1.0 / 30.0;
+        private static readonly List<string> Passed = new List<string>();
+        private static readonly List<string> Failed = new List<string>();
+
+        [MenuItem("AvaTrack/Tracking/Run Tracking Stability Suite")]
+        public static void RunAll()
+        {
+            Passed.Clear();
+            Failed.Clear();
+            var details = new Dictionary<string, object>();
+            try
+            {
+                Run(details);
+            }
+            catch (Exception ex)
+            {
+                Failed.Add("Unhandled exception: " + ex);
+            }
+
+            Directory.CreateDirectory(VerificationReportPaths.ReportDirectory);
+            string reportPath = VerificationReportPaths.Report("tracking-stability-report.json");
+            File.WriteAllText(reportPath, JsonConvert.SerializeObject(new Dictionary<string, object>
+            {
+                ["timestampUtc"] = DateTime.UtcNow.ToString("o"),
+                ["passed"] = Passed,
+                ["failed"] = Failed,
+                ["details"] = details,
+            }, Formatting.Indented));
+
+            if (Failed.Count > 0)
+            {
+                foreach (string f in Failed) Debug.LogError("[TrackingStabilitySuite] FAIL " + f);
+                throw new Exception($"[TrackingStabilitySuite] {Failed.Count} check(s) FAILED. Report: {reportPath}");
+            }
+            Debug.Log($"[TrackingStabilitySuite] ALL {Passed.Count} CHECKS PASSED. Report written to {reportPath}");
+        }
+
+        private static void Run(Dictionary<string, object> details)
+        {
+            FilterChecks(details);
+            DeadZoneChecks();
+            StabilizerChecks();
+            AssemblerChecks();
+            HeadPipelineChecks(details);
+            HandPipelineChecks(details);
+            RecorderChecks();
+            ReadbackChecks();
+            ModelChecks();
+            ReplayRecordings(details);
+        }
+
+        // ---- Filters ----------------------------------------------------------------------------------
+
+        private static void FilterChecks(Dictionary<string, object> details)
+        {
+            var rng = new Random(1);
+            Quaternion still = Quaternion.Euler(10f, 25f, -5f);
+            var raw = new List<Quaternion>();
+            for (int i = 0; i < 150; i++) raw.Add(still * Noise(rng, 1.0f));
+
+            var legacy = new LegacyQuaternionFilter();
+            var slerp = new OneEuroFilterQuaternion();
+            var outLegacy = raw.Select((q, i) => legacy.Filter(q, i * Dt)).ToList();
+            var outNew = raw.Select((q, i) => slerp.Filter(q, i * Dt)).ToList();
+
+            float jRaw = Jitter(raw, 30), jLegacy = Jitter(outLegacy, 30), jNew = Jitter(outNew, 30);
+            details["filterStillJitterDeg"] = new { raw = jRaw, legacy = jLegacy, slerp = jNew };
+            Check(jNew < jRaw * 0.5f, $"slerp 1-Euro cuts still jitter at least in half ({jRaw:F3} -> {jNew:F3} deg/frame)");
+            // Alone, the slerp filter trades a little stillness for speed (the dead zone downstream takes the rest;
+            // see the head pipeline check for the combined result).
+            Check(jNew <= jLegacy * 1.25f, $"slerp filter within 25% of the old filter's stillness on its own ({jLegacy:F3} vs {jNew:F3})");
+            Check(outNew.All(q => Mathf.Abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1f) < 1e-3f), "filtered rotations stay unit length");
+
+            // Lag on a fast 40-degree turn.
+            float lagLegacy = StepLag(new LegacyQuaternionFilter().Filter);
+            float lagNew = StepLag(new OneEuroFilterQuaternion().Filter);
+            details["filterStepLagSeconds"] = new { legacy = lagLegacy, slerp = lagNew };
+            Check(lagNew <= lagLegacy, $"fast turns no slower than before (lag {lagNew * 1000f:F0} ms, old {lagLegacy * 1000f:F0} ms)");
+        }
+
+        private static float StepLag(Func<Quaternion, double, Quaternion> filter)
+        {
+            Quaternion a = Quaternion.identity, b = Quaternion.Euler(0f, 40f, 0f);
+            for (int i = 0; i < 60; i++) filter(a, i * Dt);
+            for (int i = 0; i < 60; i++)
+            {
+                Quaternion q = filter(b, (60 + i) * Dt);
+                if (Quaternion.Angle(q, b) < 4f) return (float)(i * Dt);
+            }
+            return 2f;
+        }
+
+        private static void DeadZoneChecks()
+        {
+            Quaternion held = Quaternion.identity;
+            Quaternion small = Quaternion.Euler(0f, 0.2f, 0f);
+            Check(DeadZone.Apply(held, small, 0.3f) == held, "dead zone ignores a 0.2 deg wobble");
+            Quaternion big = Quaternion.Euler(0f, 5f, 0f);
+            Quaternion moved = DeadZone.Apply(held, big, 0.3f);
+            Check(Mathf.Abs(Quaternion.Angle(held, moved) - 4.7f) < 0.05f, "real movement passes minus the threshold (no step)");
+            Check(Mathf.Approximately(DeadZone.Apply(0.5f, 0.51f, 0.015f), 0.5f)
+                  && Mathf.Abs(DeadZone.Apply(0.5f, 0.6f, 0.015f) - 0.585f) < 1e-4f, "blendshape dead zone");
+        }
+
+        private static void StabilizerChecks()
+        {
+            var s = new TrackStabilizer();
+            double t = 0;
+            bool shownAfterOne = s.Update(t, true, 0.9f, t) && s.IsShown;
+            Check(!shownAfterOne && !s.IsActive, "a single detection does not show a hand (no ghost hands)");
+            for (int i = 1; i < 3; i++) { t += Dt; s.Update(t, true, 0.9f, t); }
+            t += Dt; s.Update(t, true, 0.9f, t);
+            Check(s.IsShown && s.IsActive, "three confident samples in a row show the hand");
+            for (int i = 0; i < 10; i++) { t += Dt; s.Update(t, true, 0.9f, t); }
+            Check(Mathf.Approximately(s.Weight, 1f), "tracked hand eases fully in");
+
+            double lost = t;
+            while (t - lost < TrackStabilizer.HoldSeconds - 0.02) { t += Dt; s.Update(t, false, 0f, 0); }
+            Check(Mathf.Approximately(s.Weight, 1f), "lost hand holds its pose for the hold time");
+            while (t - lost < TrackStabilizer.HoldSeconds + TrackStabilizer.ReleaseSeconds * 0.5) { t += Dt; s.Update(t, false, 0f, 0); }
+            Check(s.Weight > 0.2f && s.Weight < 0.8f, $"then eases toward rest ({s.Weight:F2} halfway)");
+            while (t - lost < TrackStabilizer.HoldSeconds + TrackStabilizer.ReleaseSeconds + 0.1) { t += Dt; s.Update(t, false, 0f, 0); }
+            Check(!s.IsActive && !s.IsShown, "and reaches the rest pose");
+
+            var weak = new TrackStabilizer();
+            for (int i = 0; i < 20; i++) weak.Update(i * Dt, true, 0.4f, i * Dt);
+            Check(!weak.IsActive, "low-confidence detections never show");
+
+            var flicker = new TrackStabilizer();
+            t = 0;
+            for (int i = 0; i < 6; i++) { t += Dt; flicker.Update(t, true, 0.9f, t); }
+            t += Dt; flicker.Update(t, false, 0f, 0);
+            t += Dt; flicker.Update(t, false, 0f, 0);
+            t += Dt; flicker.Update(t, true, 0.9f, t);
+            Check(Mathf.Approximately(flicker.Weight, 1f), "a two-frame dropout doesn't move the hand");
+        }
+
+        private static void AssemblerChecks()
+        {
+            var assembler = new MediaPipeFrameAssembler { Mirror = true };
+            var body = new UnifiedUpperBodyFrame();
+            var rng = new Random(2);
+            assembler.SolveHands(HandsWith(0.0, rng, 0f, ("Left", 0.9f)), body);
+            Check(body.RightHand.IsTracked && !body.LeftHand.IsTracked && Mathf.Approximately(body.RightHand.Confidence, 0.9f),
+                "mirrored: MediaPipe 'Left' drives the avatar's right hand with its real score");
+            assembler.SolveHands(new HandsSample { t = Dt }, body);
+            Check(!body.LeftHand.IsTracked && !body.RightHand.IsTracked, "no hands in a frame clears both hands (no frozen hand)");
+        }
+
+        // ---- Pipelines with synthetic noise ---------------------------------------------------------
+
+        private static void HeadPipelineChecks(Dictionary<string, object> details)
+        {
+            var rng = new Random(3);
+            var samples = new List<FaceSample>();
+            for (int i = 0; i < 300; i++)
+            {
+                float yaw = i < 150 ? 0f : 30f;
+                samples.Add(FaceWith(i * Dt, yaw + Gauss(rng) * 0.6f, Gauss(rng) * 0.6f, 0.3f + Gauss(rng) * 0.02f));
+            }
+
+            var raw = new List<Quaternion>();
+            var legacyOut = new List<Quaternion>();
+            var newOut = new List<Quaternion>();
+            var rawBlend = new List<float>();
+            var newBlend = new List<float>();
+            var legacy = new LegacyQuaternionFilter();
+            var assembler = new MediaPipeFrameAssembler();
+            var replay = new ReplaySource();
+            var router = new TrackingFusionRouter(replay, null, replay, null);
+            var face = new UnifiedFaceFrame();
+            var outFace = new UnifiedFaceFrame();
+            var outBody = new UnifiedUpperBodyFrame();
+
+            foreach (FaceSample s in samples)
+            {
+                assembler.SolveFace(s, face);
+                raw.Add(face.HeadRotation);
+                rawBlend.Add(face.GetWeight(ArkitBlendshape.JawOpen));
+                legacyOut.Add(legacy.Filter(face.HeadRotation, s.t));
+                replay.SetFace(face);
+                router.Tick(s.t, outFace, outBody);
+                newOut.Add(outFace.HeadRotation);
+                newBlend.Add(outFace.GetWeight(ArkitBlendshape.JawOpen));
+            }
+
+            float jRaw = Jitter(raw.Take(150).ToList(), 60), jLegacy = Jitter(legacyOut.Take(150).ToList(), 60), jNew = Jitter(newOut.Take(150).ToList(), 60);
+            float bRaw = JitterF(rawBlend.Take(150).ToList(), 60), bNew = JitterF(newBlend.Take(150).ToList(), 60);
+            float lagLegacy = ArrivalLag(legacyOut, raw[299], 150), lagNew = ArrivalLag(newOut, raw[299], 150);
+            details["headPipeline"] = new { stillJitterDeg = new { raw = jRaw, legacy = jLegacy, now = jNew }, jawJitter = new { raw = bRaw, now = bNew }, turnLagSeconds = new { legacy = lagLegacy, now = lagNew } };
+            Check(jNew < jLegacy * 0.6f && jNew < jRaw * 0.25f,
+                $"head held still: jitter {jRaw:F3} raw / {jLegacy:F3} old -> {jNew:F3} deg/frame");
+            Check(bNew < bRaw * 0.35f, $"expressions held still: jaw jitter {bRaw:F4} -> {bNew:F4}");
+            Check(lagNew <= lagLegacy + 0.05f && lagNew < 0.2f, $"head turn arrives in {lagNew * 1000f:F0} ms (old {lagLegacy * 1000f:F0} ms)");
+        }
+
+        private static void HandPipelineChecks(Dictionary<string, object> details)
+        {
+            var rng = new Random(4);
+            var rawAssembler = new MediaPipeFrameAssembler { FilterLandmarks = false };
+            var assembler = new MediaPipeFrameAssembler();
+            var replay = new ReplaySource();
+            var router = new TrackingFusionRouter(replay, null, replay, null);
+            var rawBody = new UnifiedUpperBodyFrame();
+            var body = new UnifiedUpperBodyFrame();
+            var outFace = new UnifiedFaceFrame();
+            var outBody = new UnifiedUpperBodyFrame();
+            var rawFingers = new List<Quaternion[]>();
+            var newFingers = new List<Quaternion[]>();
+            var weights = new List<float>();
+
+            for (int i = 0; i < 240; i++)
+            {
+                double t = i * Dt;
+                // 0-3 s tracked (with 3 mm noise), one-frame dropout at 2 s, lost from 6 s.
+                bool present = i < 180 && i != 60;
+                HandsSample s = present ? HandsWith(t, rng, 0.003f, ("Left", 0.92f)) : new HandsSample { t = t };
+                rawAssembler.SolveHands(s, rawBody);
+                assembler.SolveHands(s, body);
+                if (i < 180 && i != 60) rawFingers.Add((Quaternion[])rawBody.RightHand.FingerRotations.Clone());
+                replay.SetBody(body, t);
+                router.Tick(t, outFace, outBody);
+                if (i >= 20 && i < 180) newFingers.Add((Quaternion[])outBody.RightHand.FingerRotations.Clone());
+                weights.Add(outBody.RightHand.IsTracked ? outBody.RightHand.Weight : 0f);
+            }
+
+            float jRaw = FingerJitter(rawFingers.Skip(20).ToList());
+            float jNew = FingerJitter(newFingers);
+            details["handPipeline"] = new { fingerJitterDeg = new { raw = jRaw, now = jNew } };
+            Check(jNew < jRaw * 0.4f, $"finger joints with 3 mm landmark noise: jitter {jRaw:F2} -> {jNew:F2} deg/frame");
+            Check(weights[0] == 0f && weights[1] == 0f && weights[10] > 0.99f, "hand appears after a few frames, fully by 0.3 s");
+            Check(weights[61] > 0.99f && weights[62] > 0.99f, "a one-frame hand dropout doesn't move the hand");
+            Check(weights[180 + 7] > 0.99f, "lost hand held for 0.3 s");
+            Check(weights[180 + 15] > 0.05f && weights[180 + 15] < 0.95f, $"then eases out ({weights[180 + 15]:F2})");
+            Check(weights[239] == 0f, "and is back at rest within a second");
+        }
+
+        // ---- Recorder / readback / models -------------------------------------------------------------
+
+        private static void RecorderChecks()
+        {
+            string dir = Path.Combine(VerificationReportPaths.ReportDirectory, "tracking");
+            string path = Path.Combine(dir, "roundtrip" + LandmarkRecorder.Extension);
+            var rng = new Random(5);
+            FaceSample face = FaceWith(1.0, 12f, -3f, 0.4f);
+            PoseSample pose = PoseWith(1.01, rng);
+            HandsSample hands = HandsWith(1.02, rng, 0.002f, ("Right", 0.8f));
+            using (var rec = new LandmarkRecorder(path, 20.0))
+            {
+                rec.Add(face);
+                rec.Add(pose);
+                rec.Add(hands);
+                rec.Add(FaceWith(25.0, 0f, 0f, 0f)); // beyond 20 s: dropped
+                rec.Flush();
+                Check(rec.IsFull && rec.SampleCount == 3, "recorder stops at 20 s");
+            }
+            List<LandmarkRecorder.Entry> entries = LandmarkRecorder.Load(path);
+            bool ok = entries.Count == 3
+                      && entries[0].Face != null && Mathf.Approximately(entries[0].Face.weights[(int)ArkitBlendshape.JawOpen], face.weights[(int)ArkitBlendshape.JawOpen])
+                      && entries[0].Face.matrix != null && Mathf.Approximately(entries[0].Face.matrix[5], face.matrix[5])
+                      && entries[1].Pose != null && (entries[1].Pose.world[15] - pose.world[15]).sqrMagnitude < 1e-10f
+                      && entries[2].Hands != null && entries[2].Hands.hands.Count == 1 && entries[2].Hands.hands[0].label == "Right"
+                      && (entries[2].Hands.hands[0].world[8] - hands.hands[0].world[8]).sqrMagnitude < 1e-10f;
+            Check(ok, "recordings round-trip face, pose and hand samples");
+        }
+
+        private static void ReadbackChecks()
+        {
+            if (!SystemInfo.supportsAsyncGPUReadback)
+            {
+                Check(true, "async readback unsupported here; source falls back to the synchronous copy");
+                return;
+            }
+
+            var tex = new Texture2D(8, 4, TextureFormat.RGBA32, false);
+            var px = new Color32[32];
+            for (int i = 0; i < 32; i++) px[i] = new Color32((byte)(i * 7), (byte)(i < 8 ? 255 : 0), (byte)(255 - i), 255);
+            tex.SetPixels32(px);
+            tex.Apply();
+            AsyncGPUReadbackRequest req = AsyncGPUReadback.Request(tex, 0, TextureFormat.RGBA32);
+            req.WaitForCompletion();
+            byte[] gpu = req.hasError ? null : req.GetData<byte>().ToArray();
+            byte[] cpu = new byte[32 * 4];
+            for (int i = 0; i < 32; i++) { cpu[i * 4] = px[i].r; cpu[i * 4 + 1] = px[i].g; cpu[i * 4 + 2] = px[i].b; cpu[i * 4 + 3] = px[i].a; }
+            Check(gpu != null && gpu.SequenceEqual(cpu), "async GPU readback gives the same pixels and row order as the old GetPixels32 copy");
+            UnityEngine.Object.DestroyImmediate(tex);
+        }
+
+        private static void ModelChecks()
+        {
+            string dir = Path.Combine(Application.streamingAssetsPath, "MediaPipeModels");
+            Check(File.Exists(Path.Combine(dir, "pose_landmarker_full.task")) && File.Exists(Path.Combine(dir, "pose_landmarker_lite.task")),
+                "full and lite pose models ship (full by default, lite as fallback)");
+            var go = new GameObject("probe");
+            var src = go.AddComponent<MediaPipeTrackingSource>();
+            Check(src.PoseTier == PoseModelTier.Full, "webcam source defaults to the full pose model");
+            UnityEngine.Object.DestroyImmediate(go);
+            Check(MediaPipeTrackingSource.HandPresenceConfidence >= 0.6f && MediaPipeTrackingSource.HandTrackingConfidence >= 0.6f,
+                "hand presence/tracking thresholds raised above the 0.5 defaults");
+        }
+
+        // ---- Real recordings ---------------------------------------------------------------------------
+
+        private static void ReplayRecordings(Dictionary<string, object> details)
+        {
+            var folders = new[]
+            {
+                Path.GetFullPath(Path.Combine(Application.dataPath, "..", "artifacts", "tracking-clips")),
+                LandmarkRecorder.DefaultFolder,
+            };
+            var clips = folders.Where(Directory.Exists)
+                .SelectMany(d => Directory.GetFiles(d, "*" + LandmarkRecorder.Extension))
+                .ToList();
+            var results = new List<object>();
+            details["recordings"] = results;
+            if (clips.Count == 0)
+            {
+                Debug.Log("[TrackingStabilitySuite] No recordings found; record 'still' and 'moving' clips from the Tracking card.");
+                return;
+            }
+
+            foreach (string clip in clips)
+            {
+                List<LandmarkRecorder.Entry> entries = LandmarkRecorder.Load(clip);
+                ReplayStats stats = Replay(entries);
+                bool still = Path.GetFileName(clip).StartsWith("still", StringComparison.OrdinalIgnoreCase);
+                results.Add(new { clip = Path.GetFileName(clip), still, stats });
+                if (still && stats.HeadRaw > 0f)
+                {
+                    Check(stats.HeadNew < stats.HeadRaw * 0.5f,
+                        $"{Path.GetFileName(clip)}: head jitter {stats.HeadRaw:F3} raw / {stats.HeadLegacy:F3} old -> {stats.HeadNew:F3} deg/frame");
+                }
+                if (still && stats.FingerRaw > 0f)
+                {
+                    Check(stats.FingerNew < stats.FingerRaw * 0.6f,
+                        $"{Path.GetFileName(clip)}: finger jitter {stats.FingerRaw:F2} -> {stats.FingerNew:F2} deg/frame");
+                }
+                Debug.Log($"[TrackingStabilitySuite] {Path.GetFileName(clip)}: {JsonConvert.SerializeObject(stats)}");
+            }
+        }
+
+        private sealed class ReplayStats
+        {
+            public int Samples;
+            public float HeadRaw, HeadLegacy, HeadNew;
+            public float FingerRaw, FingerNew;
+            public int RawHandToggles, NewHandToggles;
+            public float HeadLagMs;
+        }
+
+        private static ReplayStats Replay(List<LandmarkRecorder.Entry> entries)
+        {
+            var stats = new ReplayStats { Samples = entries.Count };
+            var rawA = new MediaPipeFrameAssembler { FilterLandmarks = false };
+            var newA = new MediaPipeFrameAssembler();
+            var replay = new ReplaySource();
+            var router = new TrackingFusionRouter(replay, null, replay, null);
+            var legacy = new LegacyQuaternionFilter();
+            var face = new UnifiedFaceFrame();
+            var rawBody = new UnifiedUpperBodyFrame();
+            var body = new UnifiedUpperBodyFrame();
+            var outFace = new UnifiedFaceFrame();
+            var outBody = new UnifiedUpperBodyFrame();
+            var headRaw = new List<Quaternion>(); var headLegacy = new List<Quaternion>(); var headNew = new List<Quaternion>();
+            var fingersRaw = new List<Quaternion[]>(); var fingersNew = new List<Quaternion[]>();
+            bool rawPrev = false, newPrev = false;
+
+            foreach (LandmarkRecorder.Entry e in entries)
+            {
+                if (e.Face != null && rawA.SolveFace(e.Face, face))
+                {
+                    headRaw.Add(face.HeadRotation);
+                    headLegacy.Add(legacy.Filter(face.HeadRotation, e.T));
+                    replay.SetFace(face);
+                }
+                if (e.Pose != null) newA.SolvePose(e.Pose, body);
+                if (e.Hands != null)
+                {
+                    rawA.SolveHands(e.Hands, rawBody);
+                    newA.SolveHands(e.Hands, body);
+                    HandPoseFrame rh = rawBody.RightHand.IsTracked ? rawBody.RightHand : rawBody.LeftHand;
+                    if (rh.IsTracked) fingersRaw.Add((Quaternion[])rh.FingerRotations.Clone());
+                    bool rawNow = rawBody.RightHand.IsTracked;
+                    if (rawNow != rawPrev) stats.RawHandToggles++;
+                    rawPrev = rawNow;
+                }
+                body.TimestampSeconds = e.T;
+                body.IsValid = true;
+                replay.SetBody(body, e.T);
+                router.Tick(e.T, outFace, outBody);
+                if (e.Face != null) headNew.Add(outFace.HeadRotation);
+                if (e.Hands != null)
+                {
+                    HandPoseFrame nh = outBody.RightHand.IsTracked && outBody.RightHand.Weight > 0.99f ? outBody.RightHand
+                        : outBody.LeftHand.IsTracked && outBody.LeftHand.Weight > 0.99f ? outBody.LeftHand : null;
+                    if (nh != null) fingersNew.Add((Quaternion[])nh.FingerRotations.Clone());
+                    bool newNow = outBody.RightHand.IsTracked;
+                    if (newNow != newPrev) stats.NewHandToggles++;
+                    newPrev = newNow;
+                }
+            }
+
+            stats.HeadRaw = Jitter(headRaw, 30);
+            stats.HeadLegacy = Jitter(headLegacy, 30);
+            stats.HeadNew = Jitter(headNew, 30);
+            stats.FingerRaw = FingerJitter(fingersRaw);
+            stats.FingerNew = FingerJitter(fingersNew);
+            stats.HeadLagMs = CrossCorrelationLagMs(headRaw, headNew);
+            return stats;
+        }
+
+        // ---- Helpers ------------------------------------------------------------------------------------
+
+        private sealed class ReplaySource : IFaceTrackingSource, IBodyTrackingSource
+        {
+            private readonly UnifiedFaceFrame _face = new UnifiedFaceFrame();
+            private readonly UnifiedUpperBodyFrame _body = new UnifiedUpperBodyFrame();
+
+            public string SourceId => "replay";
+            public bool IsRunning => true;
+            public bool IsReceivingData => true;
+            public void StartSource() { }
+            public void StopSource() { }
+            public void Dispose() { }
+
+            public void SetFace(UnifiedFaceFrame f)
+            {
+                Array.Copy(f.Blendshapes, _face.Blendshapes, f.Blendshapes.Length);
+                _face.HeadRotation = f.HeadRotation;
+                _face.HeadPosition = f.HeadPosition;
+                _face.LeftEyeRotation = f.LeftEyeRotation;
+                _face.RightEyeRotation = f.RightEyeRotation;
+                _face.TimestampSeconds = f.TimestampSeconds;
+                _face.Confidence = f.Confidence;
+                _face.IsValid = f.IsValid;
+            }
+
+            public void SetBody(UnifiedUpperBodyFrame b, double t)
+            {
+                _body.SpineRotation = b.SpineRotation; _body.ChestRotation = b.ChestRotation; _body.NeckRotation = b.NeckRotation;
+                _body.HeadRotation = b.HeadRotation; _body.RootPositionOffset = b.RootPositionOffset;
+                _body.LeftShoulderRotation = b.LeftShoulderRotation; _body.LeftUpperArmRotation = b.LeftUpperArmRotation; _body.LeftLowerArmRotation = b.LeftLowerArmRotation;
+                _body.RightShoulderRotation = b.RightShoulderRotation; _body.RightUpperArmRotation = b.RightUpperArmRotation; _body.RightLowerArmRotation = b.RightLowerArmRotation;
+                _body.LeftArmVisibility = b.LeftArmVisibility; _body.RightArmVisibility = b.RightArmVisibility;
+                CopyHand(b.LeftHand, _body.LeftHand);
+                CopyHand(b.RightHand, _body.RightHand);
+                _body.TimestampSeconds = t;
+                _body.IsValid = true;
+            }
+
+            private static void CopyHand(HandPoseFrame s, HandPoseFrame d)
+            {
+                d.IsTracked = s.IsTracked; d.Confidence = s.Confidence; d.Weight = s.Weight; d.TimestampSeconds = s.TimestampSeconds;
+                d.WristRotation = s.WristRotation; d.WristPosition = s.WristPosition;
+                Array.Copy(s.FingerRotations, d.FingerRotations, s.FingerRotations.Length);
+            }
+
+            public bool TryReadLatestFaceFrame(UnifiedFaceFrame destination)
+            {
+                if (!_face.IsValid) return false;
+                Array.Copy(_face.Blendshapes, destination.Blendshapes, _face.Blendshapes.Length);
+                destination.HeadRotation = _face.HeadRotation; destination.HeadPosition = _face.HeadPosition;
+                destination.LeftEyeRotation = _face.LeftEyeRotation; destination.RightEyeRotation = _face.RightEyeRotation;
+                destination.TimestampSeconds = _face.TimestampSeconds; destination.Confidence = _face.Confidence; destination.IsValid = true;
+                return true;
+            }
+
+            public bool TryReadLatestBodyFrame(UnifiedUpperBodyFrame destination)
+            {
+                if (!_body.IsValid) return false;
+                destination.SpineRotation = _body.SpineRotation; destination.ChestRotation = _body.ChestRotation; destination.NeckRotation = _body.NeckRotation;
+                destination.HeadRotation = _body.HeadRotation; destination.RootPositionOffset = _body.RootPositionOffset;
+                destination.LeftShoulderRotation = _body.LeftShoulderRotation; destination.LeftUpperArmRotation = _body.LeftUpperArmRotation; destination.LeftLowerArmRotation = _body.LeftLowerArmRotation;
+                destination.RightShoulderRotation = _body.RightShoulderRotation; destination.RightUpperArmRotation = _body.RightUpperArmRotation; destination.RightLowerArmRotation = _body.RightLowerArmRotation;
+                destination.LeftArmVisibility = _body.LeftArmVisibility; destination.RightArmVisibility = _body.RightArmVisibility;
+                CopyHand(_body.LeftHand, destination.LeftHand);
+                CopyHand(_body.RightHand, destination.RightHand);
+                destination.TimestampSeconds = _body.TimestampSeconds; destination.Confidence = 1f; destination.IsValid = true;
+                return true;
+            }
+        }
+
+        /// <summary>The pre-stability-pass quaternion filter (x/y/z/w filtered separately), kept for comparison.</summary>
+        private sealed class LegacyQuaternionFilter
+        {
+            private bool _init;
+            private Quaternion _prev;
+            private readonly OneEuroFilter _x = new OneEuroFilter(), _y = new OneEuroFilter(), _z = new OneEuroFilter(), _w = new OneEuroFilter();
+
+            public Quaternion Filter(Quaternion v, double t)
+            {
+                if (!_init) { _init = true; _prev = v.normalized; }
+                if (Quaternion.Dot(_prev, v) < 0f) v = new Quaternion(-v.x, -v.y, -v.z, -v.w);
+                _prev = new Quaternion(_x.Filter(v.x, t), _y.Filter(v.y, t), _z.Filter(v.z, t), _w.Filter(v.w, t)).normalized;
+                return _prev;
+            }
+        }
+
+        private static FaceSample FaceWith(double t, float yaw, float pitch, float jaw)
+        {
+            var s = new FaceSample { t = t };
+            s.weights[(int)ArkitBlendshape.JawOpen] = Mathf.Clamp01(jaw);
+            Matrix4x4 m = Matrix4x4.TRS(new Vector3(0f, 0f, -45f), Quaternion.Euler(pitch, yaw, 0f), Vector3.one);
+            s.matrix = new float[16];
+            for (int i = 0; i < 16; i++) s.matrix[i] = m[i];
+            return s;
+        }
+
+        private static PoseSample PoseWith(double t, Random rng)
+        {
+            var s = new PoseSample { t = t };
+            for (int i = 0; i < 33; i++) { s.world[i] = new Vector3((float)rng.NextDouble(), (float)rng.NextDouble(), (float)rng.NextDouble()); s.visibility[i] = 0.9f; }
+            return s;
+        }
+
+        /// <summary>An open hand in MediaPipe world-landmark axes (metres, y down) with Gaussian noise.</summary>
+        private static HandsSample HandsWith(double t, Random rng, float noise, params (string label, float score)[] hands)
+        {
+            var s = new HandsSample { t = t };
+            float[] fx = { -0.03f, -0.02f, 0f, 0.02f, 0.035f };
+            foreach ((string label, float score) in hands)
+            {
+                var h = new HandSample { label = label, score = score, wristImage = new Vector3(0.5f, 0.6f, 0f) };
+                h.world[0] = Vector3.zero;
+                Vector3[] thumb = { new Vector3(-0.03f, -0.02f, 0f), new Vector3(-0.05f, -0.045f, -0.005f), new Vector3(-0.065f, -0.065f, -0.01f), new Vector3(-0.075f, -0.085f, -0.012f) };
+                for (int j = 0; j < 4; j++) h.world[1 + j] = thumb[j];
+                for (int f = 1; f < 5; f++)
+                {
+                    float x = fx[f];
+                    h.world[1 + f * 4] = new Vector3(x, -0.08f, 0f);
+                    h.world[2 + f * 4] = new Vector3(x * 1.05f, -0.115f, -0.01f);
+                    h.world[3 + f * 4] = new Vector3(x * 1.08f, -0.138f, -0.018f);
+                    h.world[4 + f * 4] = new Vector3(x * 1.1f, -0.158f, -0.024f);
+                }
+                for (int j = 0; j < 21; j++) h.world[j] += new Vector3(Gauss(rng), Gauss(rng), Gauss(rng)) * noise;
+                s.hands.Add(h);
+            }
+            return s;
+        }
+
+        private static Quaternion Noise(Random rng, float sigmaDeg) =>
+            Quaternion.Euler(Gauss(rng) * sigmaDeg, Gauss(rng) * sigmaDeg, Gauss(rng) * sigmaDeg);
+
+        private static float Gauss(Random rng)
+        {
+            double u1 = 1.0 - rng.NextDouble(), u2 = rng.NextDouble();
+            return (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2));
+        }
+
+        /// <summary>RMS frame-to-frame rotation (deg) after skipping the warm-up.</summary>
+        private static float Jitter(List<Quaternion> q, int skip)
+        {
+            if (q.Count <= skip + 2) return 0f;
+            double sum = 0; int n = 0;
+            for (int i = skip + 1; i < q.Count; i++) { float a = Quaternion.Angle(q[i - 1], q[i]); sum += a * a; n++; }
+            return (float)Math.Sqrt(sum / n);
+        }
+
+        private static float JitterF(List<float> v, int skip)
+        {
+            if (v.Count <= skip + 2) return 0f;
+            double sum = 0; int n = 0;
+            for (int i = skip + 1; i < v.Count; i++) { float d = v[i] - v[i - 1]; sum += d * d; n++; }
+            return (float)Math.Sqrt(sum / n);
+        }
+
+        private static float FingerJitter(List<Quaternion[]> frames)
+        {
+            if (frames.Count < 3) return 0f;
+            double sum = 0; int n = 0;
+            for (int i = 1; i < frames.Count; i++)
+                for (int j = 0; j < 15; j++) { float a = Quaternion.Angle(frames[i - 1][j], frames[i][j]); sum += a * a; n++; }
+            return (float)Math.Sqrt(sum / n);
+        }
+
+        private static float ArrivalLag(List<Quaternion> output, Quaternion target, int stepIndex)
+        {
+            for (int i = stepIndex; i < output.Count; i++)
+            {
+                if (Quaternion.Angle(output[i], target) < 4f) return (float)((i - stepIndex) * Dt);
+            }
+            return 2f;
+        }
+
+        /// <summary>Delay (ms) that best aligns the filtered head yaw with the raw yaw.</summary>
+        private static float CrossCorrelationLagMs(List<Quaternion> raw, List<Quaternion> filtered)
+        {
+            int n = Mathf.Min(raw.Count, filtered.Count);
+            if (n < 30) return 0f;
+            float[] a = raw.Take(n).Select(q => Mathf.DeltaAngle(0f, q.eulerAngles.y)).ToArray();
+            float[] b = filtered.Take(n).Select(q => Mathf.DeltaAngle(0f, q.eulerAngles.y)).ToArray();
+            int best = 0; double bestErr = double.MaxValue;
+            for (int lag = 0; lag <= 10; lag++)
+            {
+                double err = 0;
+                for (int i = lag; i < n; i++) { double d = a[i - lag] - b[i]; err += d * d; }
+                err /= (n - lag);
+                if (err < bestErr) { bestErr = err; best = lag; }
+            }
+            return (float)(best * Dt * 1000.0);
+        }
+
+        private static void Check(bool condition, string label) => (condition ? Passed : Failed).Add(label);
+    }
+}

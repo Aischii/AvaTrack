@@ -1,0 +1,118 @@
+using System.Collections.Generic;
+using AvaTrack.Core.Tracking;
+using Mediapipe.Tasks.Components.Containers;
+using Mediapipe.Tasks.Vision.FaceLandmarker;
+using Mediapipe.Tasks.Vision.HandLandmarker;
+using Mediapipe.Tasks.Vision.PoseLandmarker;
+using UnityEngine;
+
+namespace AvaTrack.Tracking.MediaPipe
+{
+    /// <summary>Raw face result: ARKit-indexed weights in camera view (not mirrored) and the transform matrix.</summary>
+    public sealed class FaceSample
+    {
+        public double t;
+        public float[] weights = new float[(int)ArkitBlendshape.Count];
+        public float[] matrix; // 16 column-major values, or null
+    }
+
+    /// <summary>Raw pose result: 33 world landmarks (MediaPipe axes, metres) and their visibility.</summary>
+    public sealed class PoseSample
+    {
+        public double t;
+        public Vector3[] world = new Vector3[33];
+        public float[] visibility = new float[33];
+    }
+
+    public sealed class HandSample
+    {
+        public string label;   // MediaPipe handedness ("Left"/"Right", camera view)
+        public float score;
+        public Vector3[] world = new Vector3[21]; // hand world landmarks (metres, hand-centred)
+        public Vector3 wristImage;                // normalised image position of the wrist
+    }
+
+    public sealed class HandsSample
+    {
+        public double t;
+        public List<HandSample> hands = new List<HandSample>();
+    }
+
+    /// <summary>Converts MediaPipe task results into plain samples (recordable, replayable).</summary>
+    public static class MediaPipeSamples
+    {
+        public static FaceSample FromFace(FaceLandmarkerResult result, double t)
+        {
+            if (result.faceBlendshapes == null || result.faceBlendshapes.Count == 0) return null;
+            List<Category> categories = result.faceBlendshapes[0].categories;
+            if (categories == null || categories.Count == 0) return null;
+
+            var sample = new FaceSample { t = t };
+            foreach (Category cat in categories)
+            {
+                if (ArkitBlendshapeNames.TryParseName(cat.categoryName, out ArkitBlendshape shape))
+                {
+                    sample.weights[(int)shape] = cat.score;
+                }
+            }
+
+            if (result.facialTransformationMatrixes != null && result.facialTransformationMatrixes.Count > 0)
+            {
+                Matrix4x4 m = result.facialTransformationMatrixes[0];
+                sample.matrix = new float[16];
+                for (int i = 0; i < 16; i++) sample.matrix[i] = m[i];
+            }
+            return sample;
+        }
+
+        public static PoseSample FromPose(PoseLandmarkerResult result, double t)
+        {
+            if (result.poseWorldLandmarks == null || result.poseWorldLandmarks.Count == 0) return null;
+            List<Landmark> lm = result.poseWorldLandmarks[0].landmarks;
+            if (lm == null || lm.Count < 25) return null;
+
+            var sample = new PoseSample { t = t };
+            int n = Mathf.Min(lm.Count, 33);
+            for (int i = 0; i < n; i++)
+            {
+                sample.world[i] = new Vector3(lm[i].x, lm[i].y, lm[i].z);
+                sample.visibility[i] = lm[i].visibility ?? 1f;
+            }
+            return sample;
+        }
+
+        public static HandsSample FromHands(HandLandmarkerResult result, double t)
+        {
+            var sample = new HandsSample { t = t };
+            if (result.handLandmarks == null) return sample;
+
+            for (int h = 0; h < result.handLandmarks.Count; h++)
+            {
+                var hand = new HandSample { label = "Right", score = 1f };
+                if (result.handedness != null && h < result.handedness.Count
+                    && result.handedness[h].categories != null && result.handedness[h].categories.Count > 0)
+                {
+                    hand.label = result.handedness[h].categories[0].categoryName ?? "Right";
+                    hand.score = result.handedness[h].categories[0].score;
+                }
+
+                List<NormalizedLandmark> image = result.handLandmarks[h].landmarks;
+                List<Landmark> world = result.handWorldLandmarks != null && h < result.handWorldLandmarks.Count
+                    ? result.handWorldLandmarks[h].landmarks
+                    : null;
+                if (image == null || image.Count < 21) continue;
+
+                hand.wristImage = new Vector3(image[0].x, image[0].y, image[0].z);
+                for (int i = 0; i < 21; i++)
+                {
+                    // Prefer metric 3D world points; fall back to image points (x/y normalised, z relative).
+                    hand.world[i] = world != null && world.Count >= 21
+                        ? new Vector3(world[i].x, world[i].y, world[i].z)
+                        : new Vector3(image[i].x, image[i].y, image[i].z);
+                }
+                sample.hands.Add(hand);
+            }
+            return sample;
+        }
+    }
+}

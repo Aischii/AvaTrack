@@ -108,6 +108,13 @@
                 <ui:Label text="ADVANCED" class="section-label" />
                 <ui:Toggle name="mirror-toggle" label="Mirror webcam" />
                 <ui:Label name="iphone-endpoint" text="" class="muted" />
+                <ui:Label text="TEST RECORDINGS" class="section-label" />
+                <ui:Label text="Saves 20 s of raw tracking points (no video) for jitter tests." class="muted" />
+                <ui:VisualElement class="button-row">
+                    <ui:Button name="record-still-btn" text="Record still" class="secondary" tooltip="Sit still, face the camera, hands visible" />
+                    <ui:Button name="record-moving-btn" text="Record moving" class="secondary" tooltip="Turn your head, wave both hands, move in and out of frame" />
+                </ui:VisualElement>
+                <ui:Label name="record-status" text="" class="muted" />
             </ui:VisualElement>
         </ui:VisualElement>
 

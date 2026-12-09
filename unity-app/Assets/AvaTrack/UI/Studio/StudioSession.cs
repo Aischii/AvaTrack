@@ -301,7 +301,12 @@ namespace AvaTrack.UI.Studio
                 bool useWebcam = mode != TrackingSourceMode.IPhoneOnly;
                 bool useIphone = mode != TrackingSourceMode.WebcamOnly;
 
-                if (useWebcam && _webcam != null) _webcam.StartSource();
+                if (useWebcam && _webcam != null)
+                {
+                    _webcam.Notice -= OnTrackerNotice;
+                    _webcam.Notice += OnTrackerNotice;
+                    _webcam.StartSource();
+                }
                 if (useIphone)
                 {
                     _iphone = new IFacialMocapUdpSource();
@@ -512,6 +517,43 @@ namespace AvaTrack.UI.Studio
             _host.SaveProfile();
         }
 
+        // ---- Landmark recordings (jitter tests) -------------------------------------------------
+
+        private LandmarkRecorder _recorder;
+
+        public bool IsRecordingLandmarks => _recorder != null;
+        public string LastRecordingPath { get; private set; }
+        public float RecordingProgress => _recorder == null ? 0f : Mathf.Clamp01(_recorder.SampleCount / 1800f);
+
+        /// <summary>Records ~20 s of raw MediaPipe samples to Documents/AvaTrack/Recordings/&lt;label&gt;-&lt;time&gt;.avtrec.</summary>
+        public bool StartLandmarkRecording(string label, string folder = null)
+        {
+            if (_webcam == null || !_webcam.IsRunning)
+            {
+                SetStatus("Start the webcam first, then record", true);
+                return false;
+            }
+            StopLandmarkRecording(notify: false);
+            string name = $"{label}-{DateTime.Now:yyyyMMdd-HHmmss}{LandmarkRecorder.Extension}";
+            _recorder = new LandmarkRecorder(Path.Combine(folder ?? LandmarkRecorder.DefaultFolder, name));
+            _webcam.Recorder = _recorder;
+            SetStatus($"Recording {label}… 20 s", false);
+            Changed?.Invoke();
+            return true;
+        }
+
+        public void StopLandmarkRecording(bool notify = true)
+        {
+            if (_recorder == null) return;
+            if (_webcam != null && _webcam.Recorder == _recorder) _webcam.Recorder = null;
+            _recorder.Dispose();
+            LastRecordingPath = _recorder.Path;
+            int count = _recorder.SampleCount;
+            _recorder = null;
+            if (notify) SetStatus($"Saved {count} samples to {Path.GetFileName(LastRecordingPath)}", false);
+            Changed?.Invoke();
+        }
+
         // ---- Loop ---------------------------------------------------------------------------------
 
         private void Update()
@@ -520,6 +562,8 @@ namespace AvaTrack.UI.Studio
             {
                 SaveView();
             }
+
+            if (_recorder != null && _recorder.IsFull) StopLandmarkRecording();
 
             if (_router == null) return;
 
@@ -545,6 +589,8 @@ namespace AvaTrack.UI.Studio
             StopTracking(notify: false);
             _spout?.StopOutput();
         }
+
+        private void OnTrackerNotice(string message) => SetStatus(message, false);
 
         private void SetStatus(string message, bool isError)
         {

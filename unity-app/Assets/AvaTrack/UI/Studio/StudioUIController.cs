@@ -119,6 +119,8 @@ namespace AvaTrack.UI.Studio
             // Tracking card.
             Click("tracking-start-btn", ToggleTracking);
             Click("calibrate-btn", () => _session.Calibrate());
+            Click("record-still-btn", () => ToggleRecording("still"));
+            Click("record-moving-btn", () => ToggleRecording("moving"));
             Dropdown("tracking-source", TrackingChoices, 0, null);
             Dropdown("motion-style", Enum.GetNames(typeof(MotionStylePreset)).Take(3).ToArray(),
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
@@ -433,6 +435,12 @@ namespace AvaTrack.UI.Studio
             _session.StartTracking(mode);
         }
 
+        private void ToggleRecording(string label)
+        {
+            if (_session.IsRecordingLandmarks) _session.StopLandmarkRecording();
+            else _session.StartLandmarkRecording(label);
+        }
+
         private void CapturePng()
         {
             _session.CapturePng(_session.OutputResolution);
@@ -502,6 +510,11 @@ namespace AvaTrack.UI.Studio
             _root.Q("tracking-start-btn")?.EnableInClassList("is-live", tracking);
             _root.Q("tracking-source")?.SetEnabled(!tracking);
             SetText("iphone-endpoint", $"iFacialMocap: {_session.IPhoneEndpoint}");
+            bool recording = _session.IsRecordingLandmarks;
+            SetText("record-status", recording ? $"Recording… {Mathf.RoundToInt(_session.RecordingProgress * 100f)}% (click again to stop)"
+                : !string.IsNullOrEmpty(_session.LastRecordingPath) ? $"Saved {Path.GetFileName(_session.LastRecordingPath)}" : string.Empty);
+            _root.Q("record-still-btn")?.SetEnabled(tracking);
+            _root.Q("record-moving-btn")?.SetEnabled(tracking);
 
             // Output card.
             SetText("output-detail", live ? $"Live to OBS · {ResolutionChoices[(int)_session.OutputResolution]}" : "Not streaming");

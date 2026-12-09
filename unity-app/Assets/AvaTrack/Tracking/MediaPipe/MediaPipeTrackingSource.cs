@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using AvaTrack.Core.Tracking;
+using Unity.Collections;
+using UnityEngine.Rendering;
 using Mediapipe;
 using Mediapipe.Tasks.Core;
 using Mediapipe.Tasks.Vision.Core;
@@ -32,7 +34,7 @@ namespace AvaTrack.Tracking.MediaPipe
         [SerializeField] private int _requestedFps = 30;
 
         [Header("Tracking Settings")]
-        [SerializeField] private PoseModelTier _poseModelTier = PoseModelTier.Lite;
+        [SerializeField] private PoseModelTier _poseModelTier = PoseModelTier.Full;
         [SerializeField] private bool _mirrorTracking = true;
         [SerializeField] private bool _allowForwardBackMovement = true;
         [SerializeField] private float _distanceToCameraCm = 80f;
@@ -46,6 +48,29 @@ namespace AvaTrack.Tracking.MediaPipe
         private readonly UnifiedFaceFrame _faceWork = new UnifiedFaceFrame();
         private readonly UnifiedUpperBodyFrame _bodyBuffer = new UnifiedUpperBodyFrame();
         private readonly UnifiedUpperBodyFrame _bodyWork = new UnifiedUpperBodyFrame();
+        private readonly UnifiedUpperBodyFrame _handWork = new UnifiedUpperBodyFrame();
+        private readonly MediaPipeFrameAssembler _assembler = new MediaPipeFrameAssembler();
+
+        // Hand thresholds (docs/03): above MediaPipe's 0.5 defaults so weak detections stop flickering.
+        public const float HandDetectionConfidence = 0.6f;
+        public const float HandPresenceConfidence = 0.65f;
+        public const float HandTrackingConfidence = 0.6f;
+
+        // Full pose model falls back to lite when it can't keep up.
+        public const float LiteFallbackFps = 20f;
+        public const float FallbackWindowSeconds = 3f;
+
+        // Frames handed to MediaPipe are wrapped without copying, so each in-flight frame keeps its own buffer.
+        private const int FrameRingSize = 6;
+        private readonly NativeArray<byte>[] _frameRing = new NativeArray<byte>[FrameRingSize];
+        private int _frameRingIndex;
+        private int _ringWidth;
+        private int _ringHeight;
+        private bool _readbackPending;
+        private bool _asyncReadback = true;
+
+        private int _poseResultsInWindow;
+        private double _poseWindowStart;
 
         private WebCamTexture _webCamTexture;
         private Texture2D _frameTexture;
@@ -71,6 +96,15 @@ namespace AvaTrack.Tracking.MediaPipe
         public bool AllowForwardBackMovement { get => _allowForwardBackMovement; set => _allowForwardBackMovement = value; }
         public float DistanceToCameraCm { get => _distanceToCameraCm; set => _distanceToCameraCm = Mathf.Clamp(value, 30f, 200f); }
 
+        /// <summary>The pose model actually running (may have fallen back from Full to Lite).</summary>
+        public PoseModelTier ActivePoseTier { get; private set; }
+
+        /// <summary>Set while recording raw samples for replay (Tracking card → Record landmarks).</summary>
+        public LandmarkRecorder Recorder { get; set; }
+
+        /// <summary>Raised on the main thread when the full pose model falls back to lite.</summary>
+        public event Action<string> Notice;
+
         public void StartSource()
         {
             if (_isRunning)
@@ -91,6 +125,8 @@ namespace AvaTrack.Tracking.MediaPipe
             _webCamTexture = new WebCamTexture(deviceName, _requestedWidth, _requestedHeight, _requestedFps);
             _webCamTexture.Play();
 
+            _assembler.Reset();
+            _assembler.Mirror = _mirrorTracking;
             InitializeTasks();
             _isRunning = true;
         }
@@ -107,6 +143,8 @@ namespace AvaTrack.Tracking.MediaPipe
             }
 
             DisposeTasks();
+            ReleaseRing();
+            _readbackPending = false;
         }
 
         public bool TryReadLatestFaceFrame(UnifiedFaceFrame destination)
@@ -144,6 +182,8 @@ namespace AvaTrack.Tracking.MediaPipe
                 destination.RightShoulderRotation = _bodyBuffer.RightShoulderRotation;
                 destination.RightUpperArmRotation = _bodyBuffer.RightUpperArmRotation;
                 destination.RightLowerArmRotation = _bodyBuffer.RightLowerArmRotation;
+                destination.LeftArmVisibility = _bodyBuffer.LeftArmVisibility;
+                destination.RightArmVisibility = _bodyBuffer.RightArmVisibility;
                 CopyHand(_bodyBuffer.LeftHand, destination.LeftHand);
                 CopyHand(_bodyBuffer.RightHand, destination.RightHand);
                 destination.TimestampSeconds = _bodyBuffer.TimestampSeconds;
@@ -155,6 +195,9 @@ namespace AvaTrack.Tracking.MediaPipe
 
         private void Update()
         {
+            Recorder?.Flush();
+            CheckPoseFallback();
+
             if (!_isRunning || _webCamTexture == null || !_webCamTexture.isPlaying || !_webCamTexture.didUpdateThisFrame)
             {
                 return;
@@ -167,34 +210,104 @@ namespace AvaTrack.Tracking.MediaPipe
                 return;
             }
 
+            EnsureRing(w, h);
+            long tsMs = Math.Max(_lastFrameTimestampMs + 1, (long)(Time.realtimeSinceStartupAsDouble * 1000.0));
+            _lastFrameTimestampMs = tsMs;
+
+            if (_asyncReadback && SystemInfo.supportsAsyncGPUReadback)
+            {
+                if (_readbackPending) return; // the previous frame is still on its way back; drop this one
+                _readbackPending = true;
+                AsyncGPUReadback.Request(_webCamTexture, 0, TextureFormat.RGBA32, req =>
+                {
+                    _readbackPending = false;
+                    if (!_isRunning || req.hasError || req.width != _ringWidth || req.height != _ringHeight) return;
+                    NativeArray<byte> slot = NextSlot();
+                    NativeArray<byte> data = req.GetData<byte>();
+                    if (data.Length != slot.Length) return;
+                    slot.CopyFrom(data);
+                    Dispatch(slot, req.width, req.height, tsMs);
+                });
+                return;
+            }
+
+            // Fallback: synchronous copy on the main thread.
             EnsureFrameTexture(w, h);
             _webCamTexture.GetPixels32(_pixelBuffer);
             _frameTexture.SetPixels32(_pixelBuffer);
             _frameTexture.Apply(false);
+            NativeArray<byte> buffer = NextSlot();
+            NativeArray<byte> raw = _frameTexture.GetRawTextureData<byte>();
+            if (raw.Length == buffer.Length) buffer.CopyFrom(raw);
+            Dispatch(buffer, w, h, tsMs);
+        }
 
-            long tsMs = Math.Max(_lastFrameTimestampMs + 1, (long)(Time.realtimeSinceStartupAsDouble * 1000.0));
-            _lastFrameTimestampMs = tsMs;
-
-            var rawBytes = _frameTexture.GetRawTextureData<byte>();
-
+        private void Dispatch(NativeArray<byte> pixels, int w, int h, long tsMs)
+        {
             // Packet.CreateImage transfers ownership of each Mediapipe.Image handle,
-            // so each task gets its own lightweight wrapper over the same NativeArray<byte>.
+            // so each task gets its own lightweight wrapper over the same buffer.
             if (_faceLandmarker != null)
             {
-                using var faceImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, rawBytes);
+                using var faceImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, pixels);
                 _faceLandmarker.DetectAsync(faceImg, tsMs);
             }
 
             if (_poseLandmarker != null)
             {
-                using var poseImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, rawBytes);
+                using var poseImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, pixels);
                 _poseLandmarker.DetectAsync(poseImg, tsMs);
             }
 
             if (_handLandmarker != null)
             {
-                using var handImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, rawBytes);
+                using var handImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, pixels);
                 _handLandmarker.DetectAsync(handImg, tsMs);
+            }
+        }
+
+        private NativeArray<byte> NextSlot()
+        {
+            _frameRingIndex = (_frameRingIndex + 1) % FrameRingSize;
+            return _frameRing[_frameRingIndex];
+        }
+
+        private void EnsureRing(int width, int height)
+        {
+            if (_ringWidth == width && _ringHeight == height && _frameRing[0].IsCreated) return;
+            ReleaseRing();
+            for (int i = 0; i < FrameRingSize; i++)
+            {
+                _frameRing[i] = new NativeArray<byte>(width * height * 4, Allocator.Persistent);
+            }
+            _ringWidth = width;
+            _ringHeight = height;
+        }
+
+        private void ReleaseRing()
+        {
+            for (int i = 0; i < FrameRingSize; i++)
+            {
+                if (_frameRing[i].IsCreated) _frameRing[i].Dispose();
+            }
+            _ringWidth = _ringHeight = 0;
+        }
+
+        private void CheckPoseFallback()
+        {
+            if (!_isRunning || ActivePoseTier != PoseModelTier.Full || _poseLandmarker == null) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (_poseWindowStart <= 0) { _poseWindowStart = now; _poseResultsInWindow = 0; return; }
+            double span = now - _poseWindowStart;
+            if (span < FallbackWindowSeconds) return;
+
+            float fps = (float)(System.Threading.Interlocked.Exchange(ref _poseResultsInWindow, 0) / span);
+            _poseWindowStart = now;
+            if (fps > 0f && fps < LiteFallbackFps)
+            {
+                _poseLandmarker.Close();
+                _poseLandmarker = null;
+                CreatePoseLandmarker(Path.Combine(Application.streamingAssetsPath, ModelsSubfolder), PoseModelTier.Lite);
+                Notice?.Invoke($"Body tracking switched to the light model ({fps:F0} fps was too slow)");
             }
         }
 
@@ -220,17 +333,7 @@ namespace AvaTrack.Tracking.MediaPipe
 
             if (_enablePose)
             {
-                string poseFile = _poseModelTier == PoseModelTier.Full ? "pose_landmarker_full.task" : "pose_landmarker_lite.task";
-                string posePath = Path.Combine(modelsDir, poseFile);
-                if (File.Exists(posePath))
-                {
-                    var options = new PoseLandmarkerOptions(
-                        new BaseOptions(BaseOptions.Delegate.CPU, modelAssetBuffer: File.ReadAllBytes(posePath)),
-                        runningMode: RunningMode.LIVE_STREAM,
-                        numPoses: 1,
-                        resultCallback: OnPoseResult);
-                    _poseLandmarker = PoseLandmarker.CreateFromOptions(options);
-                }
+                CreatePoseLandmarker(modelsDir, _poseModelTier);
             }
 
             if (_enableHands)
@@ -242,16 +345,44 @@ namespace AvaTrack.Tracking.MediaPipe
                         new BaseOptions(BaseOptions.Delegate.CPU, modelAssetBuffer: File.ReadAllBytes(handPath)),
                         runningMode: RunningMode.LIVE_STREAM,
                         numHands: 2,
+                        minHandDetectionConfidence: HandDetectionConfidence,
+                        minHandPresenceConfidence: HandPresenceConfidence,
+                        minTrackingConfidence: HandTrackingConfidence,
                         resultCallback: OnHandResult);
                     _handLandmarker = HandLandmarker.CreateFromOptions(options);
                 }
             }
         }
 
+        private void CreatePoseLandmarker(string modelsDir, PoseModelTier tier)
+        {
+            string poseFile = tier == PoseModelTier.Full ? "pose_landmarker_full.task" : "pose_landmarker_lite.task";
+            string posePath = Path.Combine(modelsDir, poseFile);
+            if (!File.Exists(posePath) && tier == PoseModelTier.Full)
+            {
+                tier = PoseModelTier.Lite;
+                posePath = Path.Combine(modelsDir, "pose_landmarker_lite.task");
+            }
+            if (!File.Exists(posePath)) return;
+
+            var options = new PoseLandmarkerOptions(
+                new BaseOptions(BaseOptions.Delegate.CPU, modelAssetBuffer: File.ReadAllBytes(posePath)),
+                runningMode: RunningMode.LIVE_STREAM,
+                numPoses: 1,
+                resultCallback: OnPoseResult);
+            _poseLandmarker = PoseLandmarker.CreateFromOptions(options);
+            ActivePoseTier = tier;
+            _poseWindowStart = 0;
+        }
+
         private void OnFaceResult(FaceLandmarkerResult result, Mediapipe.Image image, long timestampMs)
         {
             double tsSec = timestampMs * 0.001;
-            if (MediaPipeRigSolver.ApplyFaceResult(result, _faceWork, tsSec, _mirrorTracking))
+            FaceSample sample = MediaPipeSamples.FromFace(result, tsSec);
+            if (sample == null) return;
+            Recorder?.Add(sample);
+            _assembler.Mirror = _mirrorTracking;
+            if (_assembler.SolveFace(sample, _faceWork))
             {
                 lock (_faceLock)
                 {
@@ -271,13 +402,14 @@ namespace AvaTrack.Tracking.MediaPipe
         private void OnPoseResult(PoseLandmarkerResult result, Mediapipe.Image image, long timestampMs)
         {
             double tsSec = timestampMs * 0.001;
-            if (MediaPipeRigSolver.ApplyPoseResult(
-                    result,
-                    _bodyWork,
-                    tsSec,
-                    _distanceToCameraCm,
-                    _mirrorTracking,
-                    _allowForwardBackMovement))
+            System.Threading.Interlocked.Increment(ref _poseResultsInWindow);
+            PoseSample sample = MediaPipeSamples.FromPose(result, tsSec);
+            if (sample == null) return;
+            Recorder?.Add(sample);
+            _assembler.Mirror = _mirrorTracking;
+            _assembler.DistanceToCameraCm = _distanceToCameraCm;
+            _assembler.AllowForwardBack = _allowForwardBackMovement;
+            if (_assembler.SolvePose(sample, _bodyWork))
             {
                 lock (_bodyLock)
                 {
@@ -292,6 +424,8 @@ namespace AvaTrack.Tracking.MediaPipe
                     _bodyBuffer.RightShoulderRotation = _bodyWork.RightShoulderRotation;
                     _bodyBuffer.RightUpperArmRotation = _bodyWork.RightUpperArmRotation;
                     _bodyBuffer.RightLowerArmRotation = _bodyWork.RightLowerArmRotation;
+                    _bodyBuffer.LeftArmVisibility = _bodyWork.LeftArmVisibility;
+                    _bodyBuffer.RightArmVisibility = _bodyWork.RightArmVisibility;
                     _bodyBuffer.TimestampSeconds = tsSec;
                     _bodyBuffer.Confidence = _bodyWork.Confidence;
                     _bodyBuffer.IsValid = true;
@@ -302,14 +436,16 @@ namespace AvaTrack.Tracking.MediaPipe
 
         private void OnHandResult(HandLandmarkerResult result, Mediapipe.Image image, long timestampMs)
         {
-            if (MediaPipeRigSolver.ApplyHandResult(result, _bodyWork, _mirrorTracking))
+            double tsSec = timestampMs * 0.001;
+            HandsSample sample = MediaPipeSamples.FromHands(result, tsSec);
+            Recorder?.Add(sample);
+            _assembler.SolveHands(sample, _handWork);
+            lock (_bodyLock)
             {
-                lock (_bodyLock)
-                {
-                    CopyHand(_bodyWork.LeftHand, _bodyBuffer.LeftHand);
-                    CopyHand(_bodyWork.RightHand, _bodyBuffer.RightHand);
-                    _bodyBuffer.IsValid = true;
-                }
+                // Always publish, including "no hands", so a lost hand never stays frozen.
+                CopyHand(_handWork.LeftHand, _bodyBuffer.LeftHand);
+                CopyHand(_handWork.RightHand, _bodyBuffer.RightHand);
+                if (_handWork.LeftHand.IsTracked || _handWork.RightHand.IsTracked) _bodyBuffer.IsValid = true;
             }
         }
 
@@ -333,6 +469,8 @@ namespace AvaTrack.Tracking.MediaPipe
         {
             dst.IsTracked = src.IsTracked;
             dst.Confidence = src.Confidence;
+            dst.Weight = src.Weight;
+            dst.TimestampSeconds = src.TimestampSeconds;
             dst.WristRotation = src.WristRotation;
             dst.WristPosition = src.WristPosition;
             Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);

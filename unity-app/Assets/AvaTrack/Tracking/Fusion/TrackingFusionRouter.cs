@@ -48,6 +48,32 @@ namespace AvaTrack.Tracking.Fusion
         private readonly OneEuroFilterQuaternion _rLowerArmFilter = new OneEuroFilterQuaternion();
         private readonly OneEuroFilterQuaternion _rWristFilter = new OneEuroFilterQuaternion();
 
+        private readonly HandFilterBank _leftHandFilters = new HandFilterBank();
+        private readonly HandFilterBank _rightHandFilters = new HandFilterBank();
+        private readonly TrackStabilizer _leftHandPresence = new TrackStabilizer();
+        private readonly TrackStabilizer _rightHandPresence = new TrackStabilizer();
+        private readonly TrackStabilizer _leftArmPresence = new TrackStabilizer();
+        private readonly TrackStabilizer _rightArmPresence = new TrackStabilizer();
+        private Quaternion _lUpperHeld = RestLeftUpperArm, _lLowerHeld = Quaternion.identity, _lShoulderHeld = Quaternion.identity;
+        private Quaternion _rUpperHeld = RestRightUpperArm, _rLowerHeld = Quaternion.identity, _rShoulderHeld = Quaternion.identity;
+
+        // Dead zone (docs/03): micro-shake below these is ignored while still; real motion passes minus the threshold.
+        public const float HeadDeadZoneDegrees = 0.3f;
+        public const float EyeDeadZoneDegrees = 0.5f;
+        public const float HeadPositionDeadZone = 0.0015f;
+        public const float BlendshapeDeadZone = 0.015f;
+
+        /// <summary>Relaxed arms-down pose used when an arm leaves the frame (same as iPhone-only mode).</summary>
+        public static readonly Quaternion RestLeftUpperArm = Quaternion.Euler(0f, 0f, 65f);
+        public static readonly Quaternion RestRightUpperArm = Quaternion.Euler(0f, 0f, -65f);
+
+        private bool _faceHeld;
+        private readonly float[] _heldBlendshapes = new float[(int)ArkitBlendshape.Count];
+        private Quaternion _heldHead = Quaternion.identity, _heldLeftEye = Quaternion.identity, _heldRightEye = Quaternion.identity;
+        private Vector3 _heldHeadPos;
+
+        public bool UseDeadZone { get; set; } = true;
+
         private ResponsivenessPreset _responsiveness = ResponsivenessPreset.Snappy;
         private double _lastIphonePacketTime = -999.0;
         private double _lastIphoneStampSeen = -999.0;
@@ -301,6 +327,29 @@ namespace AvaTrack.Tracking.Fusion
             dst.HeadPosition = _headPosFilter.Filter(src.HeadPosition, ts);
             dst.LeftEyeRotation = _leftEyeFilter.Filter(src.LeftEyeRotation, ts);
             dst.RightEyeRotation = _rightEyeFilter.Filter(src.RightEyeRotation, ts);
+
+            if (UseDeadZone)
+            {
+                if (!_faceHeld)
+                {
+                    _faceHeld = true;
+                    Array.Copy(dst.Blendshapes, _heldBlendshapes, _heldBlendshapes.Length);
+                    _heldHead = dst.HeadRotation;
+                    _heldHeadPos = dst.HeadPosition;
+                    _heldLeftEye = dst.LeftEyeRotation;
+                    _heldRightEye = dst.RightEyeRotation;
+                }
+
+                for (int i = 0; i < _heldBlendshapes.Length; i++)
+                {
+                    _heldBlendshapes[i] = DeadZone.Apply(_heldBlendshapes[i], dst.Blendshapes[i], BlendshapeDeadZone);
+                    dst.Blendshapes[i] = Mathf.Clamp01(_heldBlendshapes[i]);
+                }
+                dst.HeadRotation = _heldHead = DeadZone.Apply(_heldHead, dst.HeadRotation, HeadDeadZoneDegrees);
+                dst.HeadPosition = _heldHeadPos = DeadZone.Apply(_heldHeadPos, dst.HeadPosition, HeadPositionDeadZone);
+                dst.LeftEyeRotation = _heldLeftEye = DeadZone.Apply(_heldLeftEye, dst.LeftEyeRotation, EyeDeadZoneDegrees);
+                dst.RightEyeRotation = _heldRightEye = DeadZone.Apply(_heldRightEye, dst.RightEyeRotation, EyeDeadZoneDegrees);
+            }
             dst.TimestampSeconds = ts;
             dst.Confidence = src.Confidence;
             dst.IsValid = true;
@@ -314,35 +363,97 @@ namespace AvaTrack.Tracking.Fusion
             dst.HeadRotation = _bodyHeadFilter.Filter(src.HeadRotation, ts);
             dst.RootPositionOffset = _rootPosFilter.Filter(src.RootPositionOffset, ts);
 
-            dst.LeftShoulderRotation = _lShoulderFilter.Filter(src.LeftShoulderRotation, ts);
-            dst.LeftUpperArmRotation = _lUpperArmFilter.Filter(src.LeftUpperArmRotation, ts);
-            dst.LeftLowerArmRotation = _lLowerArmFilter.Filter(src.LeftLowerArmRotation, ts);
+            // Arms: only follow the pose model while the elbow and wrist are visible; otherwise hold, then ease to rest.
+            if (_leftArmPresence.Update(ts, true, src.LeftArmVisibility, src.TimestampSeconds))
+            {
+                _lShoulderHeld = _lShoulderFilter.Filter(src.LeftShoulderRotation, ts);
+                _lUpperHeld = _lUpperArmFilter.Filter(src.LeftUpperArmRotation, ts);
+                _lLowerHeld = _lLowerArmFilter.Filter(src.LeftLowerArmRotation, ts);
+            }
+            float lw = _leftArmPresence.Weight;
+            dst.LeftShoulderRotation = Quaternion.Slerp(Quaternion.identity, _lShoulderHeld, lw);
+            dst.LeftUpperArmRotation = Quaternion.Slerp(RestLeftUpperArm, _lUpperHeld, lw);
+            dst.LeftLowerArmRotation = Quaternion.Slerp(Quaternion.identity, _lLowerHeld, lw);
+            dst.LeftArmVisibility = lw;
 
-            dst.RightShoulderRotation = _rShoulderFilter.Filter(src.RightShoulderRotation, ts);
-            dst.RightUpperArmRotation = _rUpperArmFilter.Filter(src.RightUpperArmRotation, ts);
-            dst.RightLowerArmRotation = _rLowerArmFilter.Filter(src.RightLowerArmRotation, ts);
+            if (_rightArmPresence.Update(ts, true, src.RightArmVisibility, src.TimestampSeconds))
+            {
+                _rShoulderHeld = _rShoulderFilter.Filter(src.RightShoulderRotation, ts);
+                _rUpperHeld = _rUpperArmFilter.Filter(src.RightUpperArmRotation, ts);
+                _rLowerHeld = _rLowerArmFilter.Filter(src.RightLowerArmRotation, ts);
+            }
+            float rw = _rightArmPresence.Weight;
+            dst.RightShoulderRotation = Quaternion.Slerp(Quaternion.identity, _rShoulderHeld, rw);
+            dst.RightUpperArmRotation = Quaternion.Slerp(RestRightUpperArm, _rUpperHeld, rw);
+            dst.RightLowerArmRotation = Quaternion.Slerp(Quaternion.identity, _rLowerHeld, rw);
+            dst.RightArmVisibility = rw;
 
-            CopyHandFiltered(src.LeftHand, dst.LeftHand, _lWristFilter, ts);
-            CopyHandFiltered(src.RightHand, dst.RightHand, _rWristFilter, ts);
+            StabilizeHand(src.LeftHand, dst.LeftHand, _lWristFilter, _leftHandFilters, _leftHandPresence, ts);
+            StabilizeHand(src.RightHand, dst.RightHand, _rWristFilter, _rightHandFilters, _rightHandPresence, ts);
 
             dst.TimestampSeconds = ts;
             dst.Confidence = src.Confidence;
             dst.IsValid = true;
         }
 
-        private static void CopyHandFiltered(HandPoseFrame src, HandPoseFrame dst, OneEuroFilterQuaternion wristFilter, double ts)
+        /// <summary>
+        /// A hand shows only after a few confident detections, is smoothed (wrist and all 15 finger joints), is
+        /// held briefly when lost, then eases to the rest pose via <see cref="HandPoseFrame.Weight"/>.
+        /// </summary>
+        private static void StabilizeHand(HandPoseFrame src, HandPoseFrame dst, OneEuroFilterQuaternion wristFilter,
+            HandFilterBank bank, TrackStabilizer presence, double now)
         {
-            dst.IsTracked = src.IsTracked;
-            dst.Confidence = src.Confidence;
-            if (!src.IsTracked)
+            bool take = presence.Update(now, src.IsTracked, src.Confidence, src.TimestampSeconds);
+            if (take)
             {
+                double t = src.TimestampSeconds > 0 ? src.TimestampSeconds : now;
+                dst.WristRotation = wristFilter.Filter(src.WristRotation, t);
+                dst.WristPosition = bank.WristPosition.Filter(src.WristPosition, t);
+                for (int i = 0; i < dst.FingerRotations.Length; i++)
+                {
+                    dst.FingerRotations[i] = bank.Fingers[i].Filter(src.FingerRotations[i], t);
+                }
+                dst.Confidence = src.Confidence;
+                dst.TimestampSeconds = src.TimestampSeconds;
+            }
+
+            if (!presence.IsActive)
+            {
+                if (dst.IsTracked)
+                {
+                    wristFilter.Reset();
+                    bank.Reset();
+                }
                 dst.Reset();
+                dst.Weight = 0f;
                 return;
             }
 
-            dst.WristRotation = wristFilter.Filter(src.WristRotation, ts);
-            dst.WristPosition = src.WristPosition;
-            Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);
+            dst.IsTracked = true;
+            dst.Weight = presence.Weight;
+        }
+
+        private sealed class HandFilterBank
+        {
+            public readonly OneEuroFilterQuaternion[] Fingers = new OneEuroFilterQuaternion[15];
+            public readonly OneEuroFilterVector3 WristPosition = new OneEuroFilterVector3();
+
+            public HandFilterBank()
+            {
+                for (int i = 0; i < Fingers.Length; i++) Fingers[i] = new OneEuroFilterQuaternion();
+            }
+
+            public void ApplyPreset(ResponsivenessPreset preset)
+            {
+                foreach (OneEuroFilterQuaternion f in Fingers) f.ApplyPreset(preset);
+                WristPosition.ApplyPreset(preset);
+            }
+
+            public void Reset()
+            {
+                foreach (OneEuroFilterQuaternion f in Fingers) f.Reset();
+                WristPosition.Reset();
+            }
         }
 
         private void ApplyResponsivenessToFilters(ResponsivenessPreset preset)
@@ -369,6 +480,8 @@ namespace AvaTrack.Tracking.Fusion
             _rUpperArmFilter.ApplyPreset(preset);
             _rLowerArmFilter.ApplyPreset(preset);
             _rWristFilter.ApplyPreset(preset);
+            _leftHandFilters.ApplyPreset(preset);
+            _rightHandFilters.ApplyPreset(preset);
         }
 
         private static Quaternion ScaleQuaternion(Quaternion q, float scale)
