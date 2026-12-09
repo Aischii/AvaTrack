@@ -236,6 +236,15 @@
                         </ui:VisualElement>
                         <ui:Label text="In OBS, add a Spout2 source named &quot;AvaTrack&quot;. The background is transparent." class="option-help" />
                     </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Virtual camera" class="option-title" />
+                        <ui:Label name="vcam-status" text="" class="muted" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="vcam-btn" text="Turn on" class="primary" />
+                            <ui:Button name="vcam-install-btn" text="Install AvaTrack Camera" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:Label text="A webcam called &quot;AvaTrack Camera&quot; for Discord, Zoom, Meet, Teams or a browser (1280 × 720, 30 fps). Installing asks Windows for admin once. Video calls have no transparency, so pick a background colour under Background." class="option-help" />
+                    </ui:VisualElement>
                     <ui:VisualElement class="option-card advanced-only">
                         <ui:Label text="Resolution" class="option-title" />
                         <ui:DropdownField name="output-resolution" />

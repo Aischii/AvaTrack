@@ -1,0 +1,12 @@
+LIBRARY AvaTrackVirtualCamera
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE
+    avcam_installed
+    avcam_supported
+    avcam_last_error
+    avcam_start
+    avcam_stop
+    avcam_write

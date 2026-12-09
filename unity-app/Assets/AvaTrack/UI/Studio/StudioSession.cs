@@ -875,6 +875,69 @@ namespace AvaTrack.UI.Studio
 
         // ---- Outputs --------------------------------------------------------------------------
 
+        // ---- Virtual camera ("AvaTrack Camera") ----
+        private VirtualCameraOutput _vcam;
+        private bool _vcamRestored;
+        private VirtualCameraOutput VCam
+        {
+            get
+            {
+                if (_vcam == null)
+                {
+                    _vcam = gameObject.AddComponent<VirtualCameraOutput>();
+                    if (_captureRig != null) _captureRig.TargetChanged += rt => _vcam.SetSource(rt);
+                }
+                return _vcam;
+            }
+        }
+        public bool VirtualCameraSupported => VirtualCameraOutput.Supported;
+        public bool VirtualCameraInstalled => VirtualCameraOutput.Installed;
+        public bool VirtualCameraOn => _vcam != null && _vcam.IsActive;
+        public bool VirtualCameraBusy => _vcam != null && _vcam.Busy;
+
+        public string VirtualCameraStatus =>
+            !VirtualCameraSupported ? "Needs Windows 11." :
+            VirtualCameraBusy ? "Waiting for the Windows admin prompt…" :
+            !VirtualCameraInstalled ? (_vcam?.LastError ?? "Not installed.") :
+            !VirtualCameraOn ? (_vcam?.LastError ?? "Installed. Off.") :
+            _vcam.IsDelivering ? "On: an app is showing AvaTrack Camera." :
+            "On: pick \"AvaTrack Camera\" in Discord, Zoom, Meet or your browser.";
+
+        public async void InstallVirtualCamera(bool install)
+        {
+            bool ok = install ? await VCam.Install() : await VCam.Uninstall();
+            SetStatus(ok ? (install ? "AvaTrack Camera installed" : "AvaTrack Camera removed")
+                         : (VCam.LastError ?? "The camera install did not finish"), !ok);
+            if (!install) PlayerPrefs.SetInt("AvaTrack.VCam", 0);
+            Changed?.Invoke();
+        }
+
+        public void SetVirtualCamera(bool on)
+        {
+            if (_captureRig == null) return;
+            if (on)
+            {
+                bool ok = VCam.StartOutput(_captureRig.Target);
+                SetStatus(ok ? "AvaTrack Camera is on" : VCam.LastError, !ok);
+                PlayerPrefs.SetInt("AvaTrack.VCam", ok ? 1 : 0);
+            }
+            else
+            {
+                _vcam?.StopOutput();
+                PlayerPrefs.SetInt("AvaTrack.VCam", 0);
+                SetStatus("AvaTrack Camera is off", false);
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>Turns the camera back on at launch if it was on last time.</summary>
+        private void RestoreVirtualCamera()
+        {
+            if (_vcamRestored || _captureRig == null) return;
+            _vcamRestored = true;
+            if (PlayerPrefs.GetInt("AvaTrack.VCam", 0) == 1 && VirtualCameraInstalled) VCam.StartOutput(_captureRig.Target);
+        }
+
         public void SetSpout(bool enabled)
         {
             if (_spout == null || _captureRig == null) return;
@@ -1117,6 +1180,7 @@ namespace AvaTrack.UI.Studio
         {
             EnsureLook();
             FinishExpressionCaptureIfDone();
+            RestoreVirtualCamera();
             Hotkeys.Tick(this);
             if (_viewSaveAt > 0f && Time.realtimeSinceStartup >= _viewSaveAt)
             {

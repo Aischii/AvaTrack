@@ -281,6 +281,8 @@ namespace AvaTrack.Editor
             Check(joyOn && afterRecenter == ExpressionHotkeys.Recenter && cleared && hk2.Global[ExpressionHotkeys.Recenter] == "F9",
                 "reset hotkeys: Ctrl+Shift+R re-centers, Ctrl+Shift+E clears toggled expressions, keys can be rebound");
             controller.Refresh();
+            Check(AvaTrack.Outputs.VirtualCameraOutput.Supported && root.Q("vcam-btn") != null && !string.IsNullOrEmpty(root.Q<Label>("vcam-status").text),
+                $"virtual camera: DLL loads, Windows 11 API found, Output card shows \"{root.Q<Label>("vcam-status").text}\" (installed: {AvaTrack.Outputs.VirtualCameraOutput.Installed})");
             Check(root.Q("global-hotkey-list").childCount == 2 && root.Q<Toggle>("vmc-toggle") != null && root.Q("recenter-btn") != null,
                 "Body tab has re-center, auto re-zero and the two reset keys; Status tab has VMC receive");
             controller.Refresh();
