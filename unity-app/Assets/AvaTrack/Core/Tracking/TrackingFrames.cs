@@ -33,7 +33,8 @@ namespace AvaTrack.Core.Tracking
     {
         Fluid = 0,  // every camera frame
         Smooth = 1, // up to 30 inferences/s, hands searched less often when none are visible
-        Eco = 2     // up to 20 inferences/s, same hand saving
+        Eco = 2,    // up to 20 inferences/s, same hand saving
+        Light = 3   // OpenSeeFace face only (lowest CPU); body follows the head
     }
 
     public enum LipSyncBlendMode

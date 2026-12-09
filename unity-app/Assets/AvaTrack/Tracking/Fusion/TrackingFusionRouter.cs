@@ -371,7 +371,7 @@ namespace AvaTrack.Tracking.Fusion
             }
 
             bool gotBody = _webcamBody != null && _webcamBody.TryReadLatestBodyFrame(_rawBody) && _rawBody.IsValid;
-            if (!gotBody && ActiveMode == TrackingSourceMode.Hybrid && _rawFace.IsValid)
+            if (!gotBody && (ActiveMode == TrackingSourceMode.Hybrid || _webcamBody == null) && _rawFace.IsValid)
             {
                 // Auto with no body from the webcam (no camera, or out of frame): follow the head and breathe.
                 _rawBody.SpineRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.15f) * Breath(0.6f);

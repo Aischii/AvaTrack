@@ -53,11 +53,39 @@ namespace AvaTrack.Editor
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None,
             });
+            if (report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded) BundleOpenSeeFace(output);
             Debug.Log($"[M3StudioSceneBuilder] Player build {report.summary.result}: {output}");
             if (Application.isBatchMode)
             {
                 EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
             }
+        }
+
+        /// <summary>
+        /// Copies OpenSeeFace (facetracker.exe, its runtime, models and licences) from unity-app/ThirdParty into the
+        /// build's StreamingAssets, so the Light tracker works offline. ThirdParty is not in git; see docs/09.
+        /// </summary>
+        public static void BundleOpenSeeFace(string exePath)
+        {
+            string src = System.IO.Path.GetFullPath("ThirdParty/OpenSeeFace");
+            if (!System.IO.File.Exists(System.IO.Path.Combine(src, "Binary", "facetracker.exe")))
+            {
+                Debug.LogWarning("[M3StudioSceneBuilder] ThirdParty/OpenSeeFace missing: the Light tracker will not be in this build.");
+                return;
+            }
+            string data = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(exePath), System.IO.Path.GetFileNameWithoutExtension(exePath) + "_Data");
+            string dst = System.IO.Path.Combine(data, "StreamingAssets", "OpenSeeFace");
+            foreach (string part in new[] { "Binary", "models", "Licenses" }) CopyDir(System.IO.Path.Combine(src, part), System.IO.Path.Combine(dst, part));
+            System.IO.File.Copy(System.IO.Path.Combine(src, "LICENSE"), System.IO.Path.Combine(dst, "LICENSE"), true);
+            Debug.Log("[M3StudioSceneBuilder] OpenSeeFace bundled: " + dst);
+        }
+
+        private static void CopyDir(string from, string to)
+        {
+            if (!System.IO.Directory.Exists(from)) return;
+            System.IO.Directory.CreateDirectory(to);
+            foreach (string f in System.IO.Directory.GetFiles(from)) System.IO.File.Copy(f, System.IO.Path.Combine(to, System.IO.Path.GetFileName(f)), true);
+            foreach (string d in System.IO.Directory.GetDirectories(from)) CopyDir(d, System.IO.Path.Combine(to, System.IO.Path.GetFileName(d)));
         }
 
         /// <summary>

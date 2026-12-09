@@ -202,7 +202,7 @@ namespace AvaTrack.UI.Studio
             var trackerMode = _root.Q<DropdownField>("tracker-mode");
             if (trackerMode != null)
             {
-                trackerMode.choices = new List<string> { "Fluid", "Smooth", "Eco" };
+                trackerMode.choices = new List<string> { "Fluid", "Smooth", "Eco", "Light (OpenSeeFace)" };
                 trackerMode.index = _session != null ? (int)_session.TrackerMode : 1;
                 trackerMode.RegisterValueChangedCallback(_ => { if (_session != null) _session.TrackerMode = (TrackerMode)trackerMode.index; });
             }
@@ -890,7 +890,7 @@ namespace AvaTrack.UI.Studio
             _root.Q("reset-view-btn")?.SetEnabled(hasAvatar);
 
             // Tracking card.
-            SetText("tracking-detail", trackingText);
+            SetText("tracking-detail", _session.LightTrackerStatus ?? trackingText);
             SetText("tracking-start-btn", tracking ? "Stop" : "Start camera");
             _root.Q("tracking-start-btn")?.EnableInClassList("is-live", tracking);
             _root.Q("tracking-source")?.SetEnabled(!tracking);

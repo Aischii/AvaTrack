@@ -148,8 +148,9 @@ Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCa
   - [x] Windows 11 virtual camera "AvaTrack Camera" (Output tab): own Media Foundation source DLL (`native/vcam`), 1280×720 at 30 fps, NV12 or RGB32. Install registers it once after an admin prompt; on/off is remembered.
   - [x] Camera warnings under Camera: virtual or IR camera, covered lens, too dark, fps far below what the camera promised. (Driver settings and a formats list were left out.)
   - [x] Re-center now, global Ctrl+Shift+R (re-center) and Ctrl+Shift+E (clear hotkey expressions), rebindable; auto re-zero after ~10 s resting in a new pose (off by default).
-- **Phase 5 — OpenSeeFace**
-  - [ ] Bundle OpenSeeFace (BSD-2) `facetracker.exe`, launched and stopped by AvaTrack, as a light-CPU kit input for the face and gaze.
+- **Phase 5 — OpenSeeFace** *(done)*
+  - [x] Tracker mode "Light (OpenSeeFace)" (Body tab): AvaTrack starts and stops the bundled `facetracker.exe` (OpenSeeFace v1.20.5, BSD-2) on the chosen camera and reads its UDP packets (own parser). Head, blinks, gaze, brows and mouth; no hands or arms, the body follows the head. The head zero settles over the first half second.
+  - [x] Not in git: `scripts/fetch-openseeface.ps1` downloads it to `unity-app/ThirdParty/OpenSeeFace`; the player build copies Binary, models and licences (about 200 MB) to StreamingAssets.
 - **Phase 6 — Mocap record & export**
   - [ ] Record tracking sessions and export BVH and VRMA.
 - **Exit criteria**: a user presses Start with any mix of webcam, iPhone and VMC devices and every body part uses the best signal without choosing a source; all phases verified by suites and a real-webcam session.

@@ -12,6 +12,7 @@ using AvaTrack.Tracking.Calibration;
 using AvaTrack.Tracking.Fusion;
 using AvaTrack.Tracking.IFacialMocap;
 using AvaTrack.Tracking.MediaPipe;
+using AvaTrack.Tracking.OpenSeeFace;
 using AvaTrack.Tracking.Vmc;
 using UnityEngine;
 
@@ -355,8 +356,18 @@ namespace AvaTrack.UI.Studio
             {
                 bool useWebcam = mode != TrackingSourceMode.IPhoneOnly;
                 bool useIphone = mode != TrackingSourceMode.WebcamOnly;
+                bool light = useWebcam && TrackerMode == TrackerMode.Light && OpenSeeFaceSource.Available;
 
-                if (useWebcam && _webcam != null)
+                if (light)
+                {
+                    _osf = new OpenSeeFaceSource
+                    {
+                        CameraName = _webcam != null ? _webcam.RequestedDeviceName : null,
+                        Mirror = MirrorTracking,
+                    };
+                    _osf.StartSource();
+                }
+                else if (useWebcam && _webcam != null)
                 {
                     ApplyCameraSettings(restart: false);
                     ApplyArmRatios();
@@ -379,9 +390,9 @@ namespace AvaTrack.UI.Studio
                     _vmc.StartSource();
                 }
                 _router = new TrackingFusionRouter(
-                    useWebcam ? _webcam : null,
+                    light ? _osf : useWebcam ? (IFaceTrackingSource)_webcam : null,
                     _iphone,
-                    useWebcam ? _webcam : null,
+                    light ? null : useWebcam ? _webcam : null,
                     mic,
                     _calibration)
                 {
@@ -424,6 +435,8 @@ namespace AvaTrack.UI.Studio
             StopMic();
             _vmc?.Dispose();
             _vmc = null;
+            _osf?.Dispose();
+            _osf = null;
             if (_webcam != null && _webcam.IsRunning) _webcam.StopSource();
             if (_iphone != null)
             {
@@ -485,6 +498,12 @@ namespace AvaTrack.UI.Studio
         }
 
         private double _trackingStartedAt;
+        private OpenSeeFaceSource _osf;
+
+        /// <summary>Light mode status, or null when OpenSeeFace is not running.</summary>
+        public string LightTrackerStatus =>
+            _osf == null ? null :
+            _osf.Error ?? (_osf.IsReceivingData ? $"OpenSeeFace · {_osf.PacketsPerSecond:0} faces/s" : "OpenSeeFace is starting (a few seconds)…");
 
         /// <summary>Plain-language problems with the running webcam (empty when fine or off).</summary>
         public List<string> CameraWarnings
@@ -701,6 +720,7 @@ namespace AvaTrack.UI.Studio
             set
             {
                 if (_webcam != null) _webcam.MirrorTracking = value;
+                if (_osf != null) _osf.Mirror = value;
                 Changed?.Invoke();
             }
         }
@@ -779,11 +799,13 @@ namespace AvaTrack.UI.Studio
         /// <summary>Webcam CPU budget (remembered).</summary>
         public TrackerMode TrackerMode
         {
-            get => (TrackerMode)Mathf.Clamp(PlayerPrefs.GetInt(TrackerModeKey, (int)TrackerMode.Smooth), 0, 2);
+            get => (TrackerMode)Mathf.Clamp(PlayerPrefs.GetInt(TrackerModeKey, (int)TrackerMode.Smooth), 0, 3);
             set
             {
+                bool wasLight = TrackerMode == TrackerMode.Light;
                 PlayerPrefs.SetInt(TrackerModeKey, (int)value);
-                if (_webcam != null) _webcam.Mode = value;
+                if (_webcam != null && value != TrackerMode.Light) _webcam.Mode = value;
+                if (wasLight != (value == TrackerMode.Light)) RestartIfTracking();
             }
         }
 

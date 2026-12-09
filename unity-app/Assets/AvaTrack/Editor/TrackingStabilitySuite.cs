@@ -6,6 +6,7 @@ using AvaTrack.Core.Tracking;
 using AvaTrack.Tracking.Calibration;
 using AvaTrack.Tracking.Fusion;
 using AvaTrack.Tracking.Vmc;
+using AvaTrack.Tracking.OpenSeeFace;
 using AvaTrack.Tracking.MediaPipe;
 using Newtonsoft.Json;
 using UnityEditor;
@@ -78,6 +79,7 @@ namespace AvaTrack.Editor
             VrcftChecks();
             ExpressionChecks();
             Phase4Checks();
+            OpenSeeFaceChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -286,6 +288,47 @@ namespace AvaTrack.Editor
                 if (outFace.GetWeight(ArkitBlendshape.JawOpen) > 0.2f) moved = true;
             }
             Check(moved, "mic lip sync: with the face lost, talking still opens the mouth");
+        }
+
+        /// <summary>Builds one OpenSeeFace packet (layout as facetracker.py sends it).</summary>
+        private static byte[] OsfPacket(float openR, float openL, Quaternion q, float mouthOpen, float cornerL, float pupilShiftX)
+        {
+            var b = new List<byte>();
+            void Fl(float v) => b.AddRange(BitConverter.GetBytes(v));
+            b.AddRange(BitConverter.GetBytes(0.0)); b.AddRange(BitConverter.GetBytes(0));
+            Fl(640); Fl(480); Fl(openR); Fl(openL); b.Add(1); Fl(10f);
+            Fl(q.x); Fl(q.y); Fl(q.z); Fl(q.w); Fl(0); Fl(0); Fl(0); Fl(0); Fl(0); Fl(0);
+            for (int i = 0; i < 68; i++) Fl(1f);
+            var pts = new Vector2[68];
+            pts[36] = new Vector2(200, 200); pts[39] = new Vector2(240, 200); pts[37] = pts[38] = new Vector2(220, 195); pts[40] = pts[41] = new Vector2(220, 205);
+            pts[42] = new Vector2(300, 200); pts[45] = new Vector2(340, 200); pts[43] = pts[44] = new Vector2(320, 195); pts[46] = pts[47] = new Vector2(320, 205);
+            pts[66] = new Vector2(220 + pupilShiftX, 200); pts[67] = new Vector2(320 + pupilShiftX, 200);
+            foreach (Vector2 p in pts) { Fl(p.x); Fl(p.y); }
+            for (int i = 0; i < 210; i++) Fl(0);
+            float[] f = new float[14]; f[8] = cornerL; f[10] = cornerL; f[12] = mouthOpen;
+            foreach (float v in f) Fl(v);
+            return b.ToArray();
+        }
+
+        private static void OpenSeeFaceChecks()
+        {
+            var face = new UnifiedFaceFrame();
+            bool have = false; Quaternion neutral = Quaternion.identity;
+            Quaternion start = new Quaternion(0.65f, 0.72f, 0.22f, 0.09f).normalized; // a real resting pose from facetracker
+            byte[] p0 = OsfPacket(1f, 1f, start, 0f, 0f, 0f);
+            Check(p0.Length == OpenSeeFaceSource.PacketSize, $"OpenSeeFace packet size {p0.Length} = {OpenSeeFaceSource.PacketSize}");
+            for (int i = 0; i < 20; i++) OpenSeeFaceSource.Parse(p0, 0, face, false, ref have, ref neutral, 1.0); // settles
+            float rest = Quaternion.Angle(face.HeadRotation, Quaternion.identity);
+            Quaternion turned = start * Quaternion.Euler(0f, 0f, 20f);
+            byte[] p1 = OsfPacket(0.05f, 1f, turned, 0.5f, 0.6f, 12f);
+            OpenSeeFaceSource.Parse(p1, 0, face, false, ref have, ref neutral, 1.1);
+            float turn = Quaternion.Angle(face.HeadRotation, Quaternion.identity);
+            Check(face.IsValid && rest < 0.5f && Mathf.Abs(turn - 20f) < 1f
+                  && face.GetWeight(ArkitBlendshape.EyeBlinkRight) > 0.95f && face.GetWeight(ArkitBlendshape.EyeBlinkLeft) < 0.05f
+                  && face.GetWeight(ArkitBlendshape.JawOpen) > 0.6f && face.GetWeight(ArkitBlendshape.MouthSmileLeft) > 0.6f
+                  && face.GetWeight(ArkitBlendshape.EyeLookInLeft) + face.GetWeight(ArkitBlendshape.EyeLookOutLeft) > 0.5f,
+                $"OpenSeeFace: first frame is straight ahead ({rest:F1}°), a 20° turn reads {turn:F1}°, one-eye blink, open mouth, smile, gaze");
+            Check(OpenSeeFaceSource.Available, "OpenSeeFace facetracker.exe is present (ThirdParty in the editor)");
         }
 
         private static void Phase4Checks()

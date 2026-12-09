@@ -162,7 +162,7 @@
                     <ui:VisualElement class="option-card">
                         <ui:Label text="Tracker mode" class="option-title" />
                         <ui:DropdownField name="tracker-mode" />
-                        <ui:Label text="Fluid tracks every camera frame (most CPU). Smooth caps at 30 per second, Eco at 20; both look for hands less often while none are visible." class="option-help" />
+                        <ui:Label text="Fluid tracks every camera frame (most CPU). Smooth caps at 30 per second, Eco at 20; both look for hands less often while none are visible. Light uses OpenSeeFace for the face only: the least CPU, no hands or arms, and the body gently follows your head. The camera preview stays empty in Light mode." class="option-help" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
