@@ -1,0 +1,12 @@
+/* Light Workspace. Tokens from docs/02 §4. */
+.theme-light {
+    --bg-viewport: #E7EBF2;
+    --bg-panel: rgba(255, 255, 255, 0.94);
+    --bg-card: #F4F6FA;
+    --border-subtle: rgba(15, 23, 42, 0.10);
+    --text-primary: #0F172A;
+    --text-muted: #64748B;
+    --accent-primary: #2563EB;
+    --accent-active: #16A34A;
+    --accent-warn: #D97706;
+}

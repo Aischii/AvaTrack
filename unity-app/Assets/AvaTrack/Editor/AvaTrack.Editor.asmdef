@@ -6,6 +6,7 @@
     "AvaTrack.Tracking",
     "AvaTrack.Avatars",
     "AvaTrack.Outputs",
+    "AvaTrack.UI",
     "Klak.Spout.Runtime",
     "Klak.Spout.Editor",
     "VRM10",

@@ -1,0 +1,113 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="../Styles/AvaTrackTokens.uss" />
+    <Style src="../Styles/AvaTrackDark.uss" />
+    <Style src="../Styles/AvaTrackLight.uss" />
+
+    <ui:VisualElement name="studio-root" class="studio-root theme-dark mode-simple" picking-mode="Ignore">
+
+        <!-- Top bar -->
+        <ui:VisualElement name="top-bar" class="top-bar">
+            <ui:Label text="AvaTrack" class="app-title" />
+            <ui:Label name="top-avatar" text="No avatar" class="top-avatar" />
+            <ui:VisualElement class="segmented">
+                <ui:Button name="mode-simple-btn" text="Simple" class="seg is-selected" />
+                <ui:Button name="mode-advanced-btn" text="Advanced" class="seg" />
+            </ui:VisualElement>
+            <ui:Button name="theme-btn" text="Light" class="secondary" />
+            <ui:VisualElement class="spacer" picking-mode="Ignore" />
+            <ui:Label name="status-line" text="Ready" class="status-line" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="body" class="body" picking-mode="Ignore">
+
+            <!-- Setup checklist -->
+            <ui:VisualElement name="setup-sidebar" class="panel sidebar">
+                <ui:VisualElement class="panel-header">
+                    <ui:Label text="SETUP" class="panel-title panel-content" />
+                    <ui:Button name="sidebar-collapse-btn" text="«" class="secondary icon-button" />
+                </ui:VisualElement>
+
+                <ui:ScrollView class="panel-content">
+                    <ui:VisualElement name="step-avatar" class="step">
+                        <ui:VisualElement class="step-header">
+                            <ui:Label text="1" class="step-badge" />
+                            <ui:Label text="Load Avatar" class="step-title" />
+                        </ui:VisualElement>
+                        <ui:Label name="avatar-detail" text="No avatar loaded" class="step-detail" />
+                        <ui:Label name="avatar-tier" text="" class="tier-badge" />
+                        <ui:Button name="avatar-open-btn" text="Select Avatar" class="primary" />
+                    </ui:VisualElement>
+
+                    <ui:VisualElement name="step-tracking" class="step">
+                        <ui:VisualElement class="step-header">
+                            <ui:Label text="2" class="step-badge" />
+                            <ui:Label text="Tracking" class="step-title" />
+                        </ui:VisualElement>
+                        <ui:Label name="tracking-detail" text="Waiting…" class="step-detail" />
+                        <ui:DropdownField name="tracking-source" label="" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="tracking-start-btn" text="Start Camera" class="primary" />
+                            <ui:Button name="calibrate-btn" text="Calibrate" class="secondary" />
+                            <ui:Button name="away-btn" text="Away" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:Label name="iphone-endpoint" text="" class="step-detail advanced-only" />
+                    </ui:VisualElement>
+
+                    <ui:VisualElement name="step-output" class="step">
+                        <ui:VisualElement class="step-header">
+                            <ui:Label text="3" class="step-badge" />
+                            <ui:Label text="Output" class="step-title" />
+                        </ui:VisualElement>
+                        <ui:Label name="output-detail" text="Spout2: Off" class="step-detail" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="spout-btn" text="Send to OBS" class="primary" />
+                            <ui:Button name="png-btn" text="Save PNG" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="advanced-only">
+                            <ui:Label text="Resolution" class="field-label" />
+                            <ui:DropdownField name="output-resolution" />
+                            <ui:Label text="Background" class="field-label" />
+                            <ui:DropdownField name="output-background" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:ScrollView>
+            </ui:VisualElement>
+
+            <!-- Viewport: the 3D scene shows through (picking ignored) -->
+            <ui:VisualElement name="viewport" class="viewport" picking-mode="Ignore">
+                <ui:VisualElement name="empty-state" class="empty-state">
+                    <ui:Label text="Load your avatar" class="empty-title" />
+                    <ui:Label text=".vrm or .avatrack" class="empty-detail" />
+                    <ui:Button name="empty-open-btn" text="Open Avatar File" class="primary" />
+                    <ui:VisualElement name="recent-list" class="recent-list" />
+                </ui:VisualElement>
+
+                <ui:VisualElement name="quick-dock" class="quick-dock">
+                    <ui:Button name="dock-calibrate-btn" text="Calibrate" class="secondary" tooltip="Ctrl+K" />
+                    <ui:Button name="dock-away-btn" text="Away" class="secondary" tooltip="Space" />
+                    <ui:Button name="dock-png-btn" text="Photo" class="secondary" tooltip="Ctrl+P" />
+                    <ui:Button name="dock-obs-btn" text="OBS" class="secondary" />
+                    <ui:Button name="dock-zen-btn" text="Hide UI" class="secondary" tooltip="F9" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <!-- Inspector -->
+            <ui:VisualElement name="inspector-drawer" class="panel inspector">
+                <ui:VisualElement class="panel-header">
+                    <ui:Button name="inspector-collapse-btn" text="»" class="secondary icon-button" />
+                    <ui:Label text="INSPECTOR" class="panel-title panel-content" />
+                </ui:VisualElement>
+                <ui:ScrollView class="panel-content">
+                    <ui:Label text="Motion style" class="field-label" />
+                    <ui:DropdownField name="motion-style" />
+                    <ui:Label text="Responsiveness" class="field-label" />
+                    <ui:DropdownField name="responsiveness" />
+                    <ui:VisualElement class="advanced-only">
+                        <ui:Toggle name="mirror-toggle" label="Mirror webcam" />
+                        <ui:Button name="reframe-btn" text="Reframe camera" class="secondary" />
+                    </ui:VisualElement>
+                </ui:ScrollView>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

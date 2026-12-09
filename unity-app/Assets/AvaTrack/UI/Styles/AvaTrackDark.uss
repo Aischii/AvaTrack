@@ -1,0 +1,12 @@
+/* Modern Dark Studio (default). Tokens from docs/02 §4. */
+.theme-dark {
+    --bg-viewport: #12151C;
+    --bg-panel: rgba(24, 28, 38, 0.92);
+    --bg-card: #1F2533;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --text-primary: #F1F5F9;
+    --text-muted: #94A3B8;
+    --accent-primary: #3B82F6;
+    --accent-active: #22C55E;
+    --accent-warn: #F59E0B;
+}

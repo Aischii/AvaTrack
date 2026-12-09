@@ -1,0 +1,440 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using AvaTrack.Avatars;
+using AvaTrack.Core.Avatars;
+using AvaTrack.Core.Outputs;
+using AvaTrack.Core.Tracking;
+using AvaTrack.Outputs;
+using AvaTrack.Tracking.Calibration;
+using AvaTrack.Tracking.Fusion;
+using AvaTrack.Tracking.IFacialMocap;
+using AvaTrack.Tracking.MediaPipe;
+using UnityEngine;
+
+namespace AvaTrack.UI.Studio
+{
+    /// <summary>
+    /// The app's composition root: owns the avatar host, the tracking sources and fusion router, the capture
+    /// rig and the outputs, and exposes them as plain commands for the UI. Holds no UI references, so it can be
+    /// driven by tests, hotkeys or (later) VMC/OSC.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class StudioSession : MonoBehaviour
+    {
+        private const string RecentKey = "AvaTrack.RecentAvatars";
+        private const int MaxRecent = 5;
+
+        [SerializeField] private Camera _viewportCamera;
+        [SerializeField] private CaptureRig _captureRig;
+        [SerializeField] private SpoutOutputSink _spout;
+        [SerializeField] private AvaTrackAvatarHost _host;
+        [SerializeField] private MediaPipeTrackingSource _webcam;
+
+        private readonly UnifiedFaceFrame _face = new UnifiedFaceFrame();
+        private readonly UnifiedUpperBodyFrame _body = new UnifiedUpperBodyFrame();
+        private readonly PngCaptureService _png = new PngCaptureService();
+        private readonly CalibrationController _calibration = new CalibrationController();
+
+        private IFacialMocapUdpSource _iphone;
+        private TrackingFusionRouter _router;
+        private MotionStylePreset _motionStyle = MotionStylePreset.Normal;
+        private ResponsivenessPreset _responsiveness = ResponsivenessPreset.Snappy;
+        private bool _away;
+
+        /// <summary>Raised whenever anything the UI shows has changed.</summary>
+        public event Action Changed;
+
+        public Camera ViewportCamera => _viewportCamera;
+        public CaptureRig CaptureRig => _captureRig;
+        public AvaTrackAvatarHost Host => _host;
+
+        public bool IsLoading { get; private set; }
+        public bool HasAvatar => _host != null && _host.IsLoaded;
+        public string AvatarName => HasAvatar ? _host.Current.DisplayName : string.Empty;
+        public string AvatarPath { get; private set; } = string.Empty;
+
+        public bool IsTracking => _router != null;
+        public TrackingSourceMode TrackingMode { get; private set; } = TrackingSourceMode.WebcamOnly;
+        public bool IsReceivingTracking =>
+            IsTracking && ((_webcam != null && _webcam.IsReceivingData) || (_iphone != null && _iphone.IsReceivingData));
+        public bool IsCalibrating => _calibration.IsQuickCalibrating;
+        public float CalibrationProgress => _calibration.CalibrationProgress01;
+        public string IPhoneEndpoint => $"{IFacialMocapUdpSource.GetLocalIPv4Address()}:{IFacialMocapUdpSource.DefaultPort}";
+
+        public bool IsSpoutActive => _spout != null && _spout.IsActive;
+        public bool SpoutSupported => _spout != null && _spout.IsSupported;
+
+        public string LastCapturePath { get; private set; } = string.Empty;
+        public string StatusMessage { get; private set; } = "Ready";
+        public bool StatusIsError { get; private set; }
+
+        public void Configure(Camera viewport, CaptureRig rig, SpoutOutputSink spout, AvaTrackAvatarHost host,
+            MediaPipeTrackingSource webcam)
+        {
+            _viewportCamera = viewport;
+            _captureRig = rig;
+            _spout = spout;
+            _host = host;
+            _webcam = webcam;
+        }
+
+        // ---- Avatar ---------------------------------------------------------------------------
+
+        /// <summary>Human-readable face tier for the setup checklist badge.</summary>
+        public string FaceTierLabel
+        {
+            get
+            {
+                if (!HasAvatar) return string.Empty;
+                FaceTrackingCapability tier = _host.Current.ActiveFaceTier;
+                if ((tier & FaceTrackingCapability.PerfectSync) != 0) return "Perfect Sync (52)";
+                if ((tier & FaceTrackingCapability.Vrcft) != 0) return "VRCFT";
+                if ((tier & FaceTrackingCapability.VrmDefault) != 0) return "Standard expressions";
+                return "No face shapes";
+            }
+        }
+
+        public IReadOnlyList<string> RecentAvatars
+        {
+            get
+            {
+                string raw = PlayerPrefs.GetString(RecentKey, string.Empty);
+                var list = new List<string>();
+                foreach (string p in raw.Split('\n'))
+                {
+                    if (!string.IsNullOrWhiteSpace(p) && File.Exists(p)) list.Add(p);
+                }
+                return list;
+            }
+        }
+
+        public async Task<bool> LoadAvatarAsync(string path)
+        {
+            if (IsLoading) return false;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                SetStatus($"File not found: {path}", true);
+                return false;
+            }
+
+            IsLoading = true;
+            SetStatus($"Loading {Path.GetFileName(path)}…", false);
+            try
+            {
+                await _host.LoadAsync(path);
+                AvatarPath = path;
+                RememberRecent(path);
+                FrameAvatar();
+                SetStatus($"Loaded {AvatarName}", false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // docs/07 M4 asks for an error toast on corrupt files; the status line carries it until then.
+                SetStatus($"Could not load {Path.GetFileName(path)}: {ex.Message}", true);
+                Debug.LogException(ex);
+                return false;
+            }
+            finally
+            {
+                IsLoading = false;
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>Points the viewport (and therefore every output) at the avatar's head and shoulders.</summary>
+        public void FrameAvatar()
+        {
+            if (!HasAvatar || _viewportCamera == null) return;
+
+            GameObject root = _host.Current.RootObject;
+            Animator animator = _host.Current.HumanoidAnimator;
+            Transform head = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+
+            Vector3 target;
+            float frameHeight;
+            if (head != null)
+            {
+                // Bust shot: the head bone sits at the skull base, the crown is ~1/6 of the height above it.
+                // Keep a little headroom above the crown and cut around mid-chest.
+                float height = Mathf.Max(0.5f, head.position.y - root.transform.position.y);
+                frameHeight = height * 0.5f;
+                float frameTop = head.position.y + height * 0.2f;
+                target = new Vector3(head.position.x, frameTop - frameHeight * 0.5f, head.position.z);
+            }
+            else
+            {
+                Bounds b = RendererBounds(root);
+                frameHeight = b.size.y * 1.1f;
+                target = b.center;
+            }
+
+            float fov = _viewportCamera.fieldOfView = 28f;
+            float distance = frameHeight * 0.5f / Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad);
+            Vector3 forward = root.transform.forward;
+            _viewportCamera.transform.position = target + forward * distance;
+            _viewportCamera.transform.rotation = Quaternion.LookRotation(-forward, Vector3.up);
+            _captureRig?.SyncToFollowCamera();
+        }
+
+        private static Bounds RendererBounds(GameObject root)
+        {
+            Renderer[] renderers = root.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return new Bounds(root.transform.position + Vector3.up, Vector3.one);
+            Bounds b = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+            return b;
+        }
+
+        private void RememberRecent(string path)
+        {
+            var list = new List<string>(RecentAvatars);
+            list.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, path);
+            if (list.Count > MaxRecent) list.RemoveRange(MaxRecent, list.Count - MaxRecent);
+            PlayerPrefs.SetString(RecentKey, string.Join("\n", list));
+            PlayerPrefs.Save();
+        }
+
+        // ---- Tracking -------------------------------------------------------------------------
+
+        public void StartTracking(TrackingSourceMode mode)
+        {
+            StopTracking(notify: false);
+            TrackingMode = mode;
+
+            try
+            {
+                bool useWebcam = mode != TrackingSourceMode.IPhoneOnly;
+                bool useIphone = mode != TrackingSourceMode.WebcamOnly;
+
+                if (useWebcam && _webcam != null) _webcam.StartSource();
+                if (useIphone)
+                {
+                    _iphone = new IFacialMocapUdpSource();
+                    _iphone.StartSource();
+                }
+
+                _router = new TrackingFusionRouter(
+                    useWebcam ? _webcam : null,
+                    _iphone,
+                    useWebcam ? _webcam : null,
+                    null,
+                    _calibration)
+                {
+                    ActiveMode = mode,
+                    MotionStyle = _motionStyle,
+                    Responsiveness = _responsiveness,
+                    IsAwayModeActive = _away,
+                };
+
+                SetStatus(mode == TrackingSourceMode.WebcamOnly
+                    ? "Webcam tracking started"
+                    : $"Tracking started — point iFacialMocap at {IPhoneEndpoint}", false);
+            }
+            catch (Exception ex)
+            {
+                StopTracking(notify: false);
+                SetStatus("Could not start tracking: " + ex.Message, true);
+                Debug.LogException(ex);
+            }
+
+            Changed?.Invoke();
+        }
+
+        public void StopTracking() => StopTracking(notify: true);
+
+        private void StopTracking(bool notify)
+        {
+            _router = null;
+            if (_webcam != null && _webcam.IsRunning) _webcam.StopSource();
+            if (_iphone != null)
+            {
+                _iphone.Dispose();
+                _iphone = null;
+            }
+
+            if (notify)
+            {
+                SetStatus("Tracking stopped", false);
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>1-click calibrate: hold a neutral pose for 3 seconds.</summary>
+        public void Calibrate()
+        {
+            if (!IsTracking)
+            {
+                SetStatus("Start tracking before calibrating", true);
+                Changed?.Invoke();
+                return;
+            }
+
+            _calibration.BeginQuickCalibration(Time.realtimeSinceStartupAsDouble);
+            SetStatus("Calibrating — look at the camera and hold still", false);
+            Changed?.Invoke();
+        }
+
+        public bool AwayMode
+        {
+            get => _away;
+            set
+            {
+                _away = value;
+                if (_router != null) _router.IsAwayModeActive = value;
+                SetStatus(value ? "Away mode on" : "Away mode off", false);
+                Changed?.Invoke();
+            }
+        }
+
+        public MotionStylePreset MotionStyle
+        {
+            get => _motionStyle;
+            set
+            {
+                _motionStyle = value;
+                if (_router != null) _router.MotionStyle = value;
+                Changed?.Invoke();
+            }
+        }
+
+        public ResponsivenessPreset Responsiveness
+        {
+            get => _responsiveness;
+            set
+            {
+                _responsiveness = value;
+                if (_router != null) _router.Responsiveness = value;
+                Changed?.Invoke();
+            }
+        }
+
+        public bool MirrorTracking
+        {
+            get => _webcam == null || _webcam.MirrorTracking;
+            set
+            {
+                if (_webcam != null) _webcam.MirrorTracking = value;
+                Changed?.Invoke();
+            }
+        }
+
+        // ---- Outputs --------------------------------------------------------------------------
+
+        public void SetSpout(bool enabled)
+        {
+            if (_spout == null || _captureRig == null) return;
+
+            if (enabled)
+            {
+                if (!_spout.IsSupported)
+                {
+                    SetStatus("Spout2 needs Windows with Direct3D 11", true);
+                }
+                else
+                {
+                    _spout.StartOutput(_captureRig.Target, _captureRig.Resolution);
+                    SetStatus("Sending to OBS — add a Spout2 source named \"AvaTrack\"", false);
+                }
+            }
+            else
+            {
+                _spout.StopOutput();
+                SetStatus("Spout2 stopped", false);
+            }
+
+            Changed?.Invoke();
+        }
+
+        public OutputResolution OutputResolution
+        {
+            get => _captureRig != null ? _captureRig.Resolution : OutputResolution.Fhd1080;
+            set
+            {
+                if (_captureRig == null) return;
+                bool wasLive = IsSpoutActive;
+                _captureRig.Resolution = value;
+                if (wasLive) _spout.StartOutput(_captureRig.Target, value);
+                Changed?.Invoke();
+            }
+        }
+
+        public BackgroundMode OutputBackground
+        {
+            get => _captureRig != null ? _captureRig.Background : BackgroundMode.Transparent;
+            set
+            {
+                if (_captureRig == null) return;
+                _captureRig.Background = value;
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>Saves a transparent PNG of the current frame. Returns the path, or null on failure.</summary>
+        public string CapturePng(OutputResolution resolution, string outputPath = null)
+        {
+            if (_captureRig == null) return null;
+
+            try
+            {
+                _captureRig.SyncToFollowCamera();
+                LastCapturePath = _png.CaptureToFile(_captureRig.Camera, new ThumbnailCaptureRequest
+                {
+                    Resolution = resolution,
+                    TransparentBackground = _captureRig.Background == BackgroundMode.Transparent,
+                    FallbackBackgroundColor = CaptureRig.ClearColorFor(_captureRig.Background, _captureRig.SolidColor),
+                    OutputFilePath = outputPath ?? string.Empty,
+                });
+                SetStatus($"Saved {Path.GetFileName(LastCapturePath)}", false);
+                return LastCapturePath;
+            }
+            catch (Exception ex)
+            {
+                SetStatus("PNG capture failed: " + ex.Message, true);
+                Debug.LogException(ex);
+                return null;
+            }
+            finally
+            {
+                Changed?.Invoke();
+            }
+        }
+
+        // ---- Loop ---------------------------------------------------------------------------------
+
+        private void Update()
+        {
+            if (_router == null) return;
+
+            bool wasCalibrating = _calibration.IsQuickCalibrating;
+            _router.Tick(Time.realtimeSinceStartupAsDouble, _face, _body);
+
+            if (_host != null && _host.IsLoaded)
+            {
+                if (_face.IsValid) _host.ApplyFaceFrame(_face);
+                if (_body.IsValid) _host.ApplyBodyFrame(_body);
+            }
+
+            if (wasCalibrating && !_calibration.IsQuickCalibrating)
+            {
+                SetStatus("Calibrated", false);
+                Changed?.Invoke();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            StopTracking(notify: false);
+            _spout?.StopOutput();
+        }
+
+        private void SetStatus(string message, bool isError)
+        {
+            StatusMessage = message;
+            StatusIsError = isError;
+        }
+    }
+}

@@ -1,0 +1,268 @@
+/* Shared spacing, type and component styles. Colours come from the theme sheets via variables (docs/02 §4). */
+
+.studio-root {
+    flex-grow: 1;
+    font-size: 13px;
+    color: var(--text-primary);
+}
+
+/* ---- Top bar ---- */
+.top-bar {
+    flex-direction: row;
+    align-items: center;
+    height: 44px;
+    padding: 0 12px;
+    background-color: var(--bg-panel);
+    border-bottom-width: 1px;
+    border-color: var(--border-subtle);
+}
+
+.app-title {
+    -unity-font-style: bold;
+    font-size: 15px;
+    margin-right: 16px;
+}
+
+.top-avatar {
+    color: var(--text-muted);
+    margin-right: 16px;
+}
+
+.spacer {
+    flex-grow: 1;
+}
+
+.status-line {
+    color: var(--text-muted);
+    margin: 0 12px;
+    -unity-text-align: middle-right;
+    flex-shrink: 1;
+    overflow: hidden;
+}
+
+.status-line.is-error {
+    color: var(--accent-warn);
+}
+
+/* ---- Segmented control (Simple | Advanced) ---- */
+.segmented {
+    flex-direction: row;
+    border-width: 1px;
+    border-color: var(--border-subtle);
+    border-radius: 6px;
+    margin-right: 8px;
+}
+
+.segmented > .seg {
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    padding: 4px 10px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text-muted);
+}
+
+.segmented > .seg.is-selected {
+    background-color: var(--accent-primary);
+    color: #FFFFFF;
+}
+
+/* ---- Body ---- */
+.body {
+    flex-grow: 1;
+    flex-direction: row;
+}
+
+.panel {
+    background-color: var(--bg-panel);
+    border-color: var(--border-subtle);
+    padding: 12px;
+}
+
+.sidebar {
+    width: 280px;
+    border-right-width: 1px;
+}
+
+.inspector {
+    width: 280px;
+    border-left-width: 1px;
+}
+
+.sidebar.is-collapsed,
+.inspector.is-collapsed {
+    width: 36px;
+    padding: 12px 4px;
+}
+
+.is-collapsed > .panel-content {
+    display: none;
+}
+
+.panel-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.panel-title {
+    -unity-font-style: bold;
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 1px;
+}
+
+.icon-button {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+}
+
+/* ---- Setup steps ---- */
+.step {
+    background-color: var(--bg-card);
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: var(--border-subtle);
+    padding: 10px;
+    margin-bottom: 10px;
+}
+
+.step-header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.step-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background-color: var(--border-subtle);
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    margin-right: 8px;
+}
+
+.step.is-done .step-badge {
+    background-color: var(--accent-active);
+    color: #FFFFFF;
+}
+
+.step-title {
+    -unity-font-style: bold;
+}
+
+.step-detail {
+    color: var(--text-muted);
+    white-space: normal;
+    margin-bottom: 6px;
+}
+
+.tier-badge {
+    align-self: flex-start;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background-color: var(--accent-primary);
+    color: #FFFFFF;
+    font-size: 11px;
+    margin-bottom: 6px;
+}
+
+.button-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.primary {
+    background-color: var(--accent-primary);
+    color: #FFFFFF;
+    border-width: 0;
+    border-radius: 6px;
+    padding: 6px 12px;
+    -unity-font-style: bold;
+}
+
+.primary.is-live {
+    background-color: var(--accent-active);
+}
+
+.secondary {
+    background-color: var(--bg-card);
+    color: var(--text-primary);
+    border-width: 1px;
+    border-color: var(--border-subtle);
+    border-radius: 6px;
+    padding: 6px 12px;
+}
+
+/* ---- Viewport ---- */
+.viewport {
+    flex-grow: 1;
+    justify-content: center;
+    align-items: center;
+}
+
+.empty-state {
+    align-items: center;
+    padding: 32px;
+    border-width: 2px;
+    border-color: var(--border-subtle);
+    border-radius: 16px;
+    background-color: var(--bg-panel);
+}
+
+.empty-title {
+    font-size: 18px;
+    -unity-font-style: bold;
+    margin-bottom: 6px;
+}
+
+.empty-detail {
+    color: var(--text-muted);
+    margin-bottom: 14px;
+}
+
+.recent-list {
+    margin-top: 12px;
+    align-items: stretch;
+    min-width: 280px;
+}
+
+.recent-item {
+    -unity-text-align: middle-left;
+}
+
+.quick-dock {
+    position: absolute;
+    bottom: 16px;
+    align-self: center;
+    flex-direction: row;
+    padding: 6px;
+    border-radius: 12px;
+    background-color: var(--bg-panel);
+    border-width: 1px;
+    border-color: var(--border-subtle);
+}
+
+.quick-dock > Button {
+    margin: 0 3px;
+}
+
+/* ---- Progressive disclosure (docs/02 §3) ---- */
+.mode-simple .advanced-only {
+    display: none;
+}
+
+/* ---- Zen mode (F9): nothing but the viewport ---- */
+.studio-root.is-zen > * {
+    display: none;
+}
+
+.field-label {
+    color: var(--text-muted);
+    margin-top: 8px;
+    margin-bottom: 2px;
+}
