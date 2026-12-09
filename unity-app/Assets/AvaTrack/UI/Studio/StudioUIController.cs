@@ -178,6 +178,13 @@ namespace AvaTrack.UI.Studio
                 (int)MotionStylePreset.Normal, i => _session.MotionStyle = (MotionStylePreset)i);
             Dropdown("responsiveness", Enum.GetNames(typeof(ResponsivenessPreset)),
                 (int)ResponsivenessPreset.Snappy, i => _session.Responsiveness = (ResponsivenessPreset)i);
+            var trackerMode = _root.Q<DropdownField>("tracker-mode");
+            if (trackerMode != null)
+            {
+                trackerMode.choices = new List<string> { "Fluid", "Smooth", "Eco" };
+                trackerMode.index = _session != null ? (int)_session.TrackerMode : 1;
+                trackerMode.RegisterValueChangedCallback(_ => { if (_session != null) _session.TrackerMode = (TrackerMode)trackerMode.index; });
+            }
             var faceStrength = _root.Q<Slider>("face-strength");
             if (faceStrength != null)
             {

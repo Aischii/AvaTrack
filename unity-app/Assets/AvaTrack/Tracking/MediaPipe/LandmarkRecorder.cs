@@ -105,7 +105,7 @@ namespace AvaTrack.Tracking.MediaPipe
             foreach (HandSample h in s.hands)
             {
                 hands.Add(new { l = h.label, s = h.score, p = Flat(h.world), wi = new[] { h.wristImage.x, h.wristImage.y, h.wristImage.z },
-                    mi = new[] { h.middleImage.x, h.middleImage.y, h.middleImage.z } });
+                    mi = new[] { h.middleImage.x, h.middleImage.y, h.middleImage.z }, tc = h.tipsCut ? 1 : 0 });
             }
             Enqueue("hands", s.t, new { h = hands });
             Interlocked.Increment(ref _handSamples);
@@ -217,6 +217,7 @@ namespace AvaTrack.Tracking.MediaPipe
                                 float[] mi = h["mi"].ToObject<float[]>();
                                 hand.middleImage = new Vector3(mi[0], mi[1], mi[2]);
                             }
+                            hand.tipsCut = h["tc"] != null && (int)h["tc"] == 1;
                             hands.hands.Add(hand);
                         }
                         entries.Add(new Entry { T = t, Hands = hands });

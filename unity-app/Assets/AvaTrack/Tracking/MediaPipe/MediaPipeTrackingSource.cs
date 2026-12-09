@@ -418,8 +418,35 @@ namespace AvaTrack.Tracking.MediaPipe
             Dispatch(buffer, w, h, tsMs);
         }
 
+        /// <summary>CPU budget: Fluid runs every frame; Smooth/Eco cap inferences and search for hands less often.</summary>
+        public TrackerMode Mode { get; set; } = TrackerMode.Smooth;
+
+        public static float MaxInferenceFps(TrackerMode mode) => mode == TrackerMode.Eco ? 20f : mode == TrackerMode.Smooth ? 30f : 1000f;
+
+        /// <summary>With no hand seen for this long, Smooth/Eco run the hand model on every third frame only.</summary>
+        public const double HandSearchIdleSeconds = 1.0;
+
+        private double _lastDispatchSec = -1;
+        private double _lastHandSeenSec = -1;
+        private int _handSkip;
+
+        /// <summary>Decides whether a frame at <paramref name="now"/> runs the trackers, and whether hands run too.</summary>
+        public static bool ShouldRun(TrackerMode mode, double now, double lastRun, double lastHandSeen, ref int handSkip, out bool runHands)
+        {
+            runHands = false;
+            float cap = MaxInferenceFps(mode);
+            if (lastRun >= 0 && now - lastRun < 1.0 / cap - 0.002) return false;
+            bool idle = mode != TrackerMode.Fluid && (lastHandSeen < 0 || now - lastHandSeen > HandSearchIdleSeconds);
+            runHands = !idle || (handSkip++ % 3 == 0);
+            if (!idle) handSkip = 0;
+            return true;
+        }
+
         private void Dispatch(NativeArray<byte> pixels, int w, int h, long tsMs)
         {
+            double now = tsMs * 0.001;
+            if (!ShouldRun(Mode, now, _lastDispatchSec, System.Threading.Volatile.Read(ref _lastHandSeenSec), ref _handSkip, out bool runHands)) return;
+            _lastDispatchSec = now;
             // Packet.CreateImage transfers ownership of each Mediapipe.Image handle,
             // so each task gets its own lightweight wrapper over the same buffer.
             if (_faceLandmarker != null)
@@ -434,7 +461,7 @@ namespace AvaTrack.Tracking.MediaPipe
                 _poseLandmarker.DetectAsync(poseImg, tsMs);
             }
 
-            if (_handLandmarker != null)
+            if (_handLandmarker != null && runHands)
             {
                 using var handImg = new Mediapipe.Image(ImageFormat.Types.Format.Srgba, w, h, w * 4, pixels);
                 _handLandmarker.DetectAsync(handImg, tsMs);
@@ -586,6 +613,15 @@ namespace AvaTrack.Tracking.MediaPipe
             if (sample == null) return;
             Recorder?.Add(sample);
             _assembler.Mirror = _mirrorTracking;
+            // A hand over the face: hold the last good face (up to MaxFaceHoldSeconds) instead of the glitching one.
+            bool covered = FaceBox(result, out UnityEngine.Rect box) && _assembler.HandOverFace(box, tsSec);
+            if (covered)
+            {
+                if (_faceCoveredSince < 0) _faceCoveredSince = tsSec;
+                if (tsSec - _faceCoveredSince < MaxFaceHoldSeconds) { FaceHeldByHand = true; return; }
+            }
+            else _faceCoveredSince = -1;
+            FaceHeldByHand = false;
             if (_assembler.SolveFace(sample, _faceWork))
             {
                 lock (_faceLock)
@@ -601,6 +637,24 @@ namespace AvaTrack.Tracking.MediaPipe
                     _lastFaceSampleTime = tsSec;
                 }
             }
+        }
+
+        /// <summary>Longest the face is frozen while a hand covers it.</summary>
+        public const double MaxFaceHoldSeconds = 2.0;
+        private double _faceCoveredSince = -1;
+
+        /// <summary>True while the face is held because a hand covers it.</summary>
+        public bool FaceHeldByHand { get; private set; }
+
+        private static bool FaceBox(FaceLandmarkerResult result, out UnityEngine.Rect box)
+        {
+            box = default;
+            if (result.faceLandmarks == null || result.faceLandmarks.Count == 0 || result.faceLandmarks[0].landmarks == null) return false;
+            var lm = result.faceLandmarks[0].landmarks;
+            float x0 = 1f, y0 = 1f, x1 = 0f, y1 = 0f;
+            foreach (var p in lm) { x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y); }
+            box = UnityEngine.Rect.MinMaxRect(x0, y0, x1, y1);
+            return box.width > 0f;
         }
 
         private void OnPoseResult(PoseLandmarkerResult result, Mediapipe.Image image, long timestampMs)
@@ -645,6 +699,7 @@ namespace AvaTrack.Tracking.MediaPipe
             double tsSec = timestampMs * 0.001;
             Overlay.SetHands(result.handLandmarks, tsSec);
             HandsSample sample = MediaPipeSamples.FromHands(result, tsSec);
+            if (sample.hands.Count > 0) System.Threading.Interlocked.Exchange(ref _lastHandSeenSec, tsSec);
             Recorder?.Add(sample);
             _assembler.SolveHands(sample, _handWork);
             lock (_bodyLock)

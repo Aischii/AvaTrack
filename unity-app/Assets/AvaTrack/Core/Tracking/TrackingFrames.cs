@@ -23,7 +23,16 @@ namespace AvaTrack.Core.Tracking
         Realtime = 0,
         Snappy = 1,
         Smooth = 2,
-        Slow = 3
+        Slow = 3,
+        Smoothest = 4
+    }
+
+    /// <summary>How much CPU the webcam tracker may use.</summary>
+    public enum TrackerMode
+    {
+        Fluid = 0,  // every camera frame
+        Smooth = 1, // up to 30 inferences/s, hands searched less often when none are visible
+        Eco = 2     // up to 20 inferences/s, same hand saving
     }
 
     public enum LipSyncBlendMode

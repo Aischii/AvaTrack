@@ -33,6 +33,13 @@ namespace AvaTrack.Tracking.MediaPipe
         public Vector3[] world = new Vector3[21]; // hand world landmarks (metres, hand-centred)
         public Vector3 wristImage;                // normalised image position of the wrist
         public Vector3 middleImage;               // normalised image position of the middle knuckle (landmark 9)
+        public bool tipsCut;                      // a fingertip is at or past the image edge: finger shapes are guesses
+
+        /// <summary>Margin (normalised image units) inside which a fingertip counts as cut off by the frame edge.</summary>
+        public const float EdgeMargin = 0.02f;
+
+        public static bool TipOutside(float x, float y) =>
+            x < EdgeMargin || x > 1f - EdgeMargin || y < EdgeMargin || y > 1f - EdgeMargin;
     }
 
     public sealed class HandsSample
@@ -114,6 +121,10 @@ namespace AvaTrack.Tracking.MediaPipe
 
                 hand.wristImage = new Vector3(image[0].x, image[0].y, image[0].z);
                 hand.middleImage = new Vector3(image[9].x, image[9].y, image[9].z);
+                foreach (int tip in new[] { 4, 8, 12, 16, 20 })
+                {
+                    if (HandSample.TipOutside(image[tip].x, image[tip].y)) { hand.tipsCut = true; break; }
+                }
                 for (int i = 0; i < 21; i++)
                 {
                     // Prefer metric 3D world points; fall back to image points (x/y normalised, z relative).

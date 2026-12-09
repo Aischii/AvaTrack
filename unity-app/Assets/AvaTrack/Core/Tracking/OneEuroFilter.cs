@@ -32,6 +32,7 @@ namespace AvaTrack.Core.Tracking
                 ResponsivenessPreset.Snappy => (1.5f, 0.45f, 1.0f),
                 ResponsivenessPreset.Smooth => (0.8f, 0.15f, 1.0f),
                 ResponsivenessPreset.Slow => (0.4f, 0.05f, 1.0f),
+                ResponsivenessPreset.Smoothest => (0.25f, 0.02f, 1.0f),
                 _ => (1.5f, 0.45f, 1.0f)
             };
         }

@@ -306,6 +306,7 @@ namespace AvaTrack.UI.Studio
                 {
                     ApplyCameraSettings(restart: false);
                     ApplyArmRatios();
+                    _webcam.Mode = TrackerMode;
                     _webcam.Notice -= OnTrackerNotice;
                     _webcam.Notice += OnTrackerNotice;
                     _webcam.StartSource();
@@ -479,6 +480,19 @@ namespace AvaTrack.UI.Studio
                 value = Mathf.Clamp(value, 0.5f, 1.5f);
                 PlayerPrefs.SetFloat(FaceStrengthKey, value);
                 if (_router != null) _router.FaceStrength = value;
+            }
+        }
+
+        private const string TrackerModeKey = "AvaTrack.TrackerMode";
+
+        /// <summary>Webcam CPU budget (remembered).</summary>
+        public TrackerMode TrackerMode
+        {
+            get => (TrackerMode)Mathf.Clamp(PlayerPrefs.GetInt(TrackerModeKey, (int)TrackerMode.Smooth), 0, 2);
+            set
+            {
+                PlayerPrefs.SetInt(TrackerModeKey, (int)value);
+                if (_webcam != null) _webcam.Mode = value;
             }
         }
 

@@ -71,6 +71,7 @@ namespace AvaTrack.Editor
             HandArmChecks();
             VisemeChecks();
             InterpolationChecks();
+            TrackingFeelChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -183,6 +184,53 @@ namespace AvaTrack.Editor
 
         /// <summary>Elbows out of frame, right hand raised beside the face: the arm comes from the hand.</summary>
         /// <summary>15 fps camera, 120 fps app: the head steps 6 deg per camera frame; output should glide.</summary>
+        private static void TrackingFeelChecks()
+        {
+            // Smoothest is calmer than Slow.
+            var slow = OneEuroFilter.FromResponsiveness(ResponsivenessPreset.Slow);
+            var smoothest = OneEuroFilter.FromResponsiveness(ResponsivenessPreset.Smoothest);
+            Check(smoothest.minCutoff < slow.minCutoff && smoothest.beta < slow.beta, "Smoothest smoothing level is calmer than Slow");
+
+            // Fingertip gating.
+            Check(HandSample.TipOutside(0.99f, 0.5f) && HandSample.TipOutside(0.5f, 0.005f) && !HandSample.TipOutside(0.5f, 0.5f),
+                "fingertips at the frame edge count as cut off");
+            var frame = new HandPoseFrame();
+            for (int i = 0; i < frame.FingerRotations.Length; i++) frame.FingerRotations[i] = Quaternion.Euler(70f, 0f, 0f);
+            frame.WristRotation = Quaternion.Euler(0f, 40f, 0f);
+            MediaPipeFrameAssembler.RelaxFingers(frame);
+            Check(frame.FingerRotations.All(q => Quaternion.Angle(q, Quaternion.identity) < 0.01f)
+                  && Quaternion.Angle(frame.WristRotation, Quaternion.Euler(0f, 40f, 0f)) < 0.01f,
+                "a cut-off hand relaxes its fingers but keeps the wrist");
+
+            // Hand over face.
+            var asm = new MediaPipeFrameAssembler();
+            var hands = new HandsSample { t = 5.0 };
+            var h = new HandSample { label = "Left", score = 1f, middleImage = new Vector3(0.5f, 0.4f, 0f), wristImage = new Vector3(0.5f, 0.5f, 0f) };
+            for (int i = 0; i < 21; i++) h.world[i] = new Vector3(0f, -0.01f * i, 0f);
+            for (int f = 0; f < 5; f++) { h.world[1 + f * 4] = new Vector3(f * 0.02f - 0.04f, -0.03f, 0f); for (int k = 1; k < 4; k++) h.world[1 + f * 4 + k] = h.world[1 + f * 4] + new Vector3(0f, -0.02f * k, 0f); }
+            hands.hands.Add(h);
+            asm.SolveHands(hands, new UnifiedUpperBodyFrame());
+            Rect face = Rect.MinMaxRect(0.4f, 0.3f, 0.6f, 0.55f);
+            Check(asm.HandOverFace(face, 5.1) && !asm.HandOverFace(face, 6.0) && !asm.HandOverFace(Rect.MinMaxRect(0f, 0f, 0.2f, 0.2f), 5.1),
+                "a recent hand inside the face box holds the face; old or distant hands don't");
+
+            // Tracker modes.
+            int skip = 0;
+            bool fluid = MediaPipeTrackingSource.ShouldRun(TrackerMode.Fluid, 1.010, 1.0, -1, ref skip, out bool fluidHands);
+            skip = 0;
+            bool ecoTooSoon = MediaPipeTrackingSource.ShouldRun(TrackerMode.Eco, 1.030, 1.0, -1, ref skip, out _);
+            int ran = 0, handRuns = 0;
+            skip = 0;
+            for (int i = 0; i < 9; i++)
+            {
+                if (MediaPipeTrackingSource.ShouldRun(TrackerMode.Eco, 10.0 + i * 0.06, 10.0 + (i - 1) * 0.06, -1, ref skip, out bool hr)) { ran++; if (hr) handRuns++; }
+            }
+            skip = 0;
+            MediaPipeTrackingSource.ShouldRun(TrackerMode.Eco, 20.0, 19.9, 19.95, ref skip, out bool handsVisible);
+            Check(fluid && fluidHands && !ecoTooSoon && ran == 9 && handRuns == 3 && handsVisible,
+                $"tracker modes: Fluid runs every frame; Eco caps at 20/s and searches for absent hands every third frame ({handRuns}/9)");
+        }
+
         private static void InterpolationChecks()
         {
             var interp = new FrameInterpolator();

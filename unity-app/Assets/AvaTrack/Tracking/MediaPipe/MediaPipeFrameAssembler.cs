@@ -44,6 +44,28 @@ namespace AvaTrack.Tracking.MediaPipe
             }
         }
 
+        public static void RelaxFingers(HandPoseFrame frame)
+        {
+            for (int i = 0; i < frame.FingerRotations.Length; i++) frame.FingerRotations[i] = Quaternion.identity;
+        }
+
+        private readonly object _handImgLock = new object();
+        private Vector3 _leftKnuckleImg, _rightKnuckleImg;
+        private double _leftKnuckleTime = -1, _rightKnuckleTime = -1;
+
+        /// <summary>
+        /// True when a hand seen within <paramref name="maxAge"/> s has its middle knuckle inside the face box
+        /// (normalised image units, unmirrored). The face model degrades badly when a hand covers the face.
+        /// </summary>
+        public bool HandOverFace(Rect faceBox, double now, double maxAge = 0.3)
+        {
+            lock (_handImgLock)
+            {
+                return (now - _leftKnuckleTime <= maxAge && faceBox.Contains(new Vector2(_leftKnuckleImg.x, _leftKnuckleImg.y)))
+                    || (now - _rightKnuckleTime <= maxAge && faceBox.Contains(new Vector2(_rightKnuckleImg.x, _rightKnuckleImg.y)));
+            }
+        }
+
         /// <summary>Camera image width / height, for turning normalised image points into distances.</summary>
         public float ImageAspect { get; set; } = 4f / 3f;
 
@@ -128,6 +150,14 @@ namespace AvaTrack.Tracking.MediaPipe
                 if (!MediaPipeRigSolver.ApplyHandVectors(_handPts, isLeft, frame)) continue;
                 frame.WristPosition = MediaPipeRigSolver.HandToUnity(hand.wristImage, Mirror);
                 SolveArmFromHand(hand, isLeft, frame);
+                // Fingertips cut off by the frame edge: MediaPipe guesses the fingers and they crumple. Keep the
+                // wrist and arm, but show a relaxed open hand instead.
+                if (hand.tipsCut) RelaxFingers(frame);
+                lock (_handImgLock)
+                {
+                    if (isLeft) { _leftKnuckleImg = hand.middleImage; _leftKnuckleTime = sample.t; }
+                    else { _rightKnuckleImg = hand.middleImage; _rightKnuckleTime = sample.t; }
+                }
                 frame.Confidence = Mathf.Clamp01(hand.score);
                 frame.TimestampSeconds = sample.t;
                 if (isLeft) gotLeft = true; else gotRight = true;
