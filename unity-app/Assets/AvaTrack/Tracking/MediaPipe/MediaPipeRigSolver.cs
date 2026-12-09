@@ -350,10 +350,8 @@ namespace AvaTrack.Tracking.MediaPipe
                     Vector3 p1 = FiniteOrZero(pts[baseIdx + phalanx + 1]);
                     Vector3 segDir = SafeNormalize(p1 - p0, prevDir);
 
-                    float curlDeg = Mathf.Clamp(Vector3.Angle(prevDir, segDir), 0f, 95f);
-                    // Curl around local Z (standard Unity Humanoid finger curl axis)
-                    float signedCurl = isLeft ? curlDeg : -curlDeg;
-                    target.FingerRotations[slot++] = Quaternion.Euler(0f, 0f, signedCurl);
+                    // Each joint: the turn from the previous segment's direction to this one (avatar space).
+                    target.FingerRotations[slot++] = SafeFromTo(prevDir, segDir);
                     prevDir = segDir;
                 }
             }

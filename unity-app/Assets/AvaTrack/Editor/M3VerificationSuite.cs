@@ -363,6 +363,7 @@ namespace AvaTrack.Editor
                   && AvaTrack.Tracking.MediaPipe.LandmarkRecorder.Load(logPath).Count == 0,
                 $"debug log toggle writes a replayable log with events ({lines.Length} lines)");
 
+            RunArmAndHandAiming(session);
             RunCameraPreview(session, controller, root);
 
             session.Host.Unload();
@@ -507,6 +508,45 @@ namespace AvaTrack.Editor
             stats.OpaqueFraction = px.Length > 0 ? (float)opaque / px.Length : 0f;
             Object.DestroyImmediate(tex);
             return stats;
+        }
+
+        private static void RunArmAndHandAiming(StudioSession session)
+        {
+            IAvatarAdapter avatar = session.Host.Current;
+            Animator anim = avatar?.RootObject != null ? avatar.RootObject.GetComponentInChildren<Animator>() : null;
+            Transform B(HumanBodyBones b) => anim != null && anim.isHuman ? anim.GetBoneTransform(b) : null;
+            Transform upper = B(HumanBodyBones.LeftUpperArm), lower = B(HumanBodyBones.LeftLowerArm), hand = B(HumanBodyBones.LeftHand);
+            Transform middle = B(HumanBodyBones.LeftMiddleProximal), mid2 = B(HumanBodyBones.LeftMiddleIntermediate);
+            if (upper == null || lower == null || hand == null)
+            {
+                Check(false, "avatar exposes humanoid arm bones for the aiming check");
+                return;
+            }
+            Transform rootT = avatar.RootObject.transform;
+            Vector3 Local(Vector3 world) => rootT.InverseTransformDirection(world).normalized;
+
+            // Upper arm hanging down, forearm pointing at the viewer, hand pointing up (hand raised by the face).
+            var frame = new UnifiedUpperBodyFrame { IsValid = true };
+            frame.LeftUpperArmRotation = Quaternion.FromToRotation(Vector3.left, Vector3.down);
+            frame.LeftLowerArmRotation = Quaternion.FromToRotation(Vector3.down, Vector3.forward);
+            frame.LeftHand.IsTracked = true;
+            frame.LeftHand.Weight = 1f;
+            frame.LeftHand.WristRotation = Quaternion.LookRotation(Vector3.up, Vector3.back);
+            for (int i = 0; i < 15; i++) frame.LeftHand.FingerRotations[i] = Quaternion.identity;
+            avatar.ApplyUpperBody(frame);
+
+            float upperOff = Vector3.Angle(Local(lower.position - upper.position), Vector3.down);
+            float lowerOff = Vector3.Angle(Local(hand.position - lower.position), Vector3.forward);
+            Check(upperOff < 5f && lowerOff < 5f,
+                $"arms aim along tracked directions on a real rig (upper {upperOff:F1}, forearm {lowerOff:F1} deg off)");
+            if (middle != null && mid2 != null)
+            {
+                float handOff = Vector3.Angle(Local(middle.position - hand.position), Vector3.up);
+                float fingerOff = Vector3.Angle(Local(mid2.position - middle.position), Vector3.up);
+                Check(handOff < 5f && fingerOff < 8f,
+                    $"hand and fingers aim along tracked directions (hand {handOff:F1}, finger {fingerOff:F1} deg off)");
+            }
+            avatar.ResetToDefaultPose();
         }
 
         private static void RunCameraPreview(StudioSession session, StudioUIController controller, VisualElement root)
