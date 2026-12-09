@@ -710,3 +710,91 @@
     flex-shrink: 1;
     min-height: 180px;
 }
+
+/* ---- Calibration wizard ---- */
+.wizard-backdrop {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    background-color: rgba(10, 12, 18, 0.55);
+    align-items: center;
+    justify-content: center;
+}
+.wizard-card {
+    width: 82%;
+    max-width: 1040px;
+    max-height: 94%;
+    padding: 20px 24px;
+}
+.wizard-card > * { flex-shrink: 0; }
+.wizard-title {
+    -unity-font-style: bold;
+    font-size: 20px;
+    -unity-text-align: middle-center;
+}
+.wizard-subtitle {
+    -unity-text-align: middle-center;
+    white-space: normal;
+    margin: 6px 0 12px 0;
+    font-size: 14px;
+}
+.wizard-source { flex-direction: column; }
+.wizard-source-option {
+    align-items: flex-start;
+    padding: 14px 16px;
+    margin: 0 0 10px 0;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: var(--border-subtle);
+    background-color: var(--bg-hover);
+}
+.wizard-source-option:hover { border-color: var(--accent-primary); }
+.wizard-source-label { -unity-font-style: bold; font-size: 15px; margin-bottom: 4px; }
+.wizard-frame {
+    height: 420px;
+    flex-shrink: 1;
+    border-radius: 10px;
+    overflow: hidden;
+    background-color: rgb(16, 18, 24);
+    justify-content: center;
+    align-items: center;
+}
+.wizard-banner {
+    font-size: 64px;
+    -unity-font-style: bold;
+    color: #FFFFFF;
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgba(0, 0, 0, 0.6);
+}
+.wizard-chips {
+    flex-direction: row;
+    justify-content: center;
+    margin-top: 10px;
+}
+.wizard-chip {
+    margin: 0 6px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    background-color: rgba(220, 60, 60, 0.15);
+    color: rgb(200, 50, 50);
+    -unity-font-style: bold;
+}
+.wizard-chip.is-ok {
+    background-color: rgba(40, 170, 90, 0.15);
+    color: rgb(30, 140, 70);
+}
+.wizard-hint {
+    -unity-text-align: middle-center;
+    margin-top: 8px;
+    font-size: 14px;
+    white-space: normal;
+}
+.wizard-footer {
+    -unity-text-align: middle-center;
+    white-space: normal;
+    margin: 10px 0;
+}
+.wizard-bar {
+    flex-direction: row;
+    align-items: center;
+}
+.wizard-bar > Button { margin-left: 8px; }

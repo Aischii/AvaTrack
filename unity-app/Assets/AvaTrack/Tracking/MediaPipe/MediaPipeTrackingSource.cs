@@ -115,6 +115,9 @@ namespace AvaTrack.Tracking.MediaPipe
             set { _requestedWidth = Mathf.Max(160, value.x); _requestedHeight = Mathf.Max(120, value.y); }
         }
 
+        /// <summary>The live sample solver (arm proportions, mirror).</summary>
+        public MediaPipeFrameAssembler Assembler => _assembler;
+
         /// <summary>Detected points for the camera preview overlay (filled only while enabled).</summary>
         public TrackingOverlay Overlay { get; } = new TrackingOverlay();
 

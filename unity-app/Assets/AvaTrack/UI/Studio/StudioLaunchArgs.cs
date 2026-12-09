@@ -34,6 +34,7 @@ namespace AvaTrack.UI.Studio
             string card = Value(args, "-avatrack-card");
             string library = Value(args, "-avatrack-library");
             bool walk = Array.IndexOf(args, "-avatrack-menu-walk") >= 0;
+            bool wizard = Array.IndexOf(args, "-avatrack-wizard") >= 0;
 
             yield return null; // let the UI bind
 
@@ -68,6 +69,8 @@ namespace AvaTrack.UI.Studio
                 yield return null; // card positioning needs a laid-out bar
                 _ui.OpenCard(card);
             }
+
+            if (wizard && _ui != null && _ui.Wizard != null) _ui.Wizard.Open();
 
             if (string.IsNullOrEmpty(screenshot)) yield break;
 

@@ -24,6 +24,26 @@ namespace AvaTrack.Tracking.MediaPipe
         public bool AllowForwardBack { get; set; } = true;
         public float DistanceToCameraCm { get; set; } = 80f;
 
+        /// <summary>Upper arm and forearm length as a share of shoulder width (measured by the calibration wizard).</summary>
+        public float UpperArmRatio { get; set; } = 0.85f;
+        public float LowerArmRatio { get; set; } = 0.78f;
+
+        private readonly object _armLock = new object();
+        private bool _armValid;
+        private float _armShoulder, _armUpper, _armLower;
+
+        /// <summary>Latest arm measurement from the pose model (metres), when both elbows and wrists were clearly visible.</summary>
+        public bool TryGetArmMeasure(out float shoulderWidth, out float upperArm, out float forearm)
+        {
+            lock (_armLock)
+            {
+                shoulderWidth = _armShoulder; upperArm = _armUpper; forearm = _armLower;
+                bool ok = _armValid;
+                _armValid = false; // each measurement is read once
+                return ok;
+            }
+        }
+
         /// <summary>Camera image width / height, for turning normalised image points into distances.</summary>
         public float ImageAspect { get; set; } = 4f / 3f;
 
@@ -58,6 +78,18 @@ namespace AvaTrack.Tracking.MediaPipe
         {
             if (sample == null) return false;
             for (int i = 0; i < 33; i++) _posePts[i] = MediaPipeRigSolver.PoseToUnity(sample.world[i], Mirror);
+            float armVis = Mathf.Min(Mathf.Min(sample.visibility[11], sample.visibility[12]),
+                Mathf.Min(Mathf.Min(sample.visibility[13], sample.visibility[14]), Mathf.Min(sample.visibility[15], sample.visibility[16])));
+            if (armVis > 0.6f)
+            {
+                lock (_armLock)
+                {
+                    _armShoulder = Vector3.Distance(sample.world[11], sample.world[12]);
+                    _armUpper = 0.5f * (Vector3.Distance(sample.world[11], sample.world[13]) + Vector3.Distance(sample.world[12], sample.world[14]));
+                    _armLower = 0.5f * (Vector3.Distance(sample.world[13], sample.world[15]) + Vector3.Distance(sample.world[14], sample.world[16]));
+                    _armValid = true;
+                }
+            }
             if (sample.image != null)
             {
                 float vis = Mathf.Min(sample.visibility[11], sample.visibility[12]);
@@ -154,7 +186,7 @@ namespace AvaTrack.Tracking.MediaPipe
             Vector3 wristCam = new Vector3((wristImg.x - centre.x) * sHand, -(wristImg.y - centre.y) * sHand, toward);
             Vector3 d = MediaPipeRigSolver.CameraToAvatar(wristCam - shoulderCam, Mirror);
 
-            float upper = shoulderWidth * 0.85f, lower = shoulderWidth * 0.78f;
+            float upper = shoulderWidth * UpperArmRatio, lower = shoulderWidth * LowerArmRatio;
             float reach = (upper + lower) * 0.98f;
             float dist = d.magnitude;
             if (dist < 1e-4f) return;

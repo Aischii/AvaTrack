@@ -305,6 +305,7 @@ namespace AvaTrack.UI.Studio
                 if (useWebcam && _webcam != null)
                 {
                     ApplyCameraSettings(restart: false);
+                    ApplyArmRatios();
                     _webcam.Notice -= OnTrackerNotice;
                     _webcam.Notice += OnTrackerNotice;
                     _webcam.StartSource();
@@ -430,6 +431,43 @@ namespace AvaTrack.UI.Studio
 
         private const string FaceStrengthKey = "AvaTrack.FaceStrength";
         private bool _autoCalibratePending;
+
+        // ---- Calibration wizard state (per person, shared by all avatars) --------------------------
+        private const string WizardDoneKey = "AvaTrack.CalibrationWizardDone";
+        private const string UpperArmKey = "AvaTrack.UpperArmRatio";
+        private const string LowerArmKey = "AvaTrack.LowerArmRatio";
+
+        /// <summary>True once the calibration wizard has been completed (or skipped) on this PC.</summary>
+        public bool WizardDone
+        {
+            get => PlayerPrefs.GetInt(WizardDoneKey, 0) == 1;
+            set { PlayerPrefs.SetInt(WizardDoneKey, value ? 1 : 0); PlayerPrefs.Save(); Changed?.Invoke(); }
+        }
+
+        public float UpperArmRatio => PlayerPrefs.GetFloat(UpperArmKey, 0.85f);
+        public float LowerArmRatio => PlayerPrefs.GetFloat(LowerArmKey, 0.78f);
+
+        /// <summary>Stores measured arm proportions (share of shoulder width) and applies them live.</summary>
+        public void SetArmRatios(float upper, float lower)
+        {
+            upper = Mathf.Clamp(upper, 0.6f, 1.2f);
+            lower = Mathf.Clamp(lower, 0.55f, 1.1f);
+            PlayerPrefs.SetFloat(UpperArmKey, upper);
+            PlayerPrefs.SetFloat(LowerArmKey, lower);
+            PlayerPrefs.Save();
+            ApplyArmRatios();
+            LogEvent("arm proportions", new { upper, lower });
+        }
+
+        private void ApplyArmRatios()
+        {
+            if (_webcam == null) return;
+            _webcam.Assembler.UpperArmRatio = UpperArmRatio;
+            _webcam.Assembler.LowerArmRatio = LowerArmRatio;
+        }
+
+        /// <summary>The wizard runs its own calibration; this stops the automatic one for the current start.</summary>
+        public void SuppressAutoCalibrate() => _autoCalibratePending = false;
         private float _autoCalibrateAt = -1f;
 
         /// <summary>Webcam expression strength, 0.5–1.5 (remembered).</summary>

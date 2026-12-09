@@ -106,6 +106,7 @@
                 <ui:Button name="tracking-start-btn" text="Start camera" class="primary" />
                 <ui:Button name="calibrate-btn" text="Calibrate" class="secondary" tooltip="Ctrl+K" />
                 <ui:Button name="preview-btn" text="Preview" class="secondary" tooltip="Show the camera with what the tracker detects" />
+                <ui:Button name="wizard-btn" text="Calibration wizard" class="secondary" tooltip="Guided calibration: hands beside your face, then a neutral face" />
             </ui:VisualElement>
             <ui:Label text="MOTION STYLE" class="section-label" />
             <ui:DropdownField name="motion-style" />

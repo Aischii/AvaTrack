@@ -134,6 +134,7 @@ namespace AvaTrack.Tracking.Fusion
 
         public void Tick(double currentTimeSeconds, UnifiedFaceFrame outFace, UnifiedUpperBodyFrame outBody)
         {
+            _now = currentTimeSeconds;
             bool hasFace = ResolveFaceSource(currentTimeSeconds);
             bool hasBody = ResolveBodySource();
 
@@ -243,6 +244,12 @@ namespace AvaTrack.Tracking.Fusion
             return false;
         }
 
+        private double _now;
+
+        /// <summary>Slow breathing for when no camera tracks the body (about 15 breaths a minute).</summary>
+        private Quaternion Breath(float degrees) =>
+            Quaternion.Euler(Mathf.Sin((float)(_now * 2.0 * Math.PI / 4.0)) * degrees, 0f, 0f);
+
         private bool ResolveBodySource()
         {
             _rawBody.IsValid = false;
@@ -252,8 +259,8 @@ namespace AvaTrack.Tracking.Fusion
                 // Derive subtle upper-body sway from head rotation when no webcam body tracker is active.
                 if (_rawFace.IsValid)
                 {
-                    _rawBody.SpineRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.15f);
-                    _rawBody.ChestRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.25f);
+                    _rawBody.SpineRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.15f) * Breath(0.6f);
+                    _rawBody.ChestRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.25f) * Breath(1.2f);
                     _rawBody.NeckRotation = Quaternion.Slerp(Quaternion.identity, _rawFace.HeadRotation, 0.4f);
                     _rawBody.HeadRotation = _rawFace.HeadRotation;
                     _rawBody.LeftUpperArmRotation = Quaternion.Euler(0f, 0f, 65f);

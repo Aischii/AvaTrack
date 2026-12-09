@@ -66,6 +66,9 @@ namespace AvaTrack.UI.Studio
         /// <summary>Floating camera preview (Tracking card → Preview).</summary>
         public CameraPreviewWindow Preview { get; private set; }
 
+        /// <summary>Calibration wizard (first camera start, or Tracking card → Calibration wizard).</summary>
+        public CalibrationWizard Wizard { get; private set; }
+
         public bool IsZen => _root != null && _root.ClassListContains("is-zen");
         public bool IsIdle => _root != null && _root.ClassListContains("is-idle");
         public bool AutoHide { get; private set; } = true;
@@ -145,6 +148,17 @@ namespace AvaTrack.UI.Studio
                 Preview.Root.RemoveFromHierarchy();
             }
             Preview = new CameraPreviewWindow(_root, _session);
+            if (Wizard != null)
+            {
+                Wizard.Close();
+                Wizard.Root.RemoveFromHierarchy();
+            }
+            Wizard = new CalibrationWizard(_root, _session, i =>
+            {
+                var source = _root.Q<DropdownField>("tracking-source");
+                if (source != null) source.index = i;
+            });
+            Click("wizard-btn", () => Wizard?.Open());
             Preview.DevicePicked += name =>
             {
                 if (_session != null && _session.CameraDevices.Length > 0) _session.CameraDevice = name;
@@ -211,12 +225,13 @@ namespace AvaTrack.UI.Studio
 
         private void Update()
         {
-            if (!IsMenuOpen) HandleShortcuts();
+            if (!IsMenuOpen && (Wizard == null || !Wizard.IsOpen)) HandleShortcuts();
             if (Preview != null)
             {
                 Preview.SetSuppressed(IsMenuOpen || IsZen);
                 Preview.Tick(Time.unscaledDeltaTime);
             }
+            Wizard?.Tick(Time.unscaledDeltaTime);
             UpdateIdle(Time.realtimeSinceStartup, Input.mousePosition != _lastMouse || Input.anyKey);
             _lastMouse = Input.mousePosition;
 
@@ -466,6 +481,13 @@ namespace AvaTrack.UI.Studio
             if (_session.IsTracking)
             {
                 _session.StopTracking();
+                return;
+            }
+
+            // First start on this PC: the calibration wizard picks the source and starts tracking itself.
+            if (!_session.WizardDone && Wizard != null)
+            {
+                Wizard.Open();
                 return;
             }
 

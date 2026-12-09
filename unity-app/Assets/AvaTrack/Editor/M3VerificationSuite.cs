@@ -366,6 +366,7 @@ namespace AvaTrack.Editor
 
             RunArmAndHandAiming(session);
             RunCameraPreview(session, controller, root);
+            RunCalibrationWizard(session, controller, root);
 
             session.Host.Unload();
         }
@@ -569,6 +570,54 @@ namespace AvaTrack.Editor
             Check(forearmTwist > 30f && palmOff < 8f,
                 $"turning the palm twists the forearm ({forearmTwist:F0} deg) and the palm lands ({palmOff:F1} deg off)");
             avatar.ResetToDefaultPose();
+        }
+
+        private static void RunCalibrationWizard(StudioSession session, StudioUIController controller, VisualElement root)
+        {
+            var snap = new AvaTrack.Tracking.MediaPipe.TrackingOverlay.Snapshot();
+            var overlay = new AvaTrack.Tracking.MediaPipe.TrackingOverlay();
+            Vector2[] pose = new Vector2[33];
+            pose[0] = new Vector2(0.5f, 0.40f);   // nose
+            pose[11] = new Vector2(0.62f, 0.72f);  // person's left shoulder (image right)
+            pose[12] = new Vector2(0.38f, 0.72f);
+            Vector2[] Hand(float x, float y)
+            {
+                var h = new Vector2[21];
+                for (int i = 0; i < 21; i++) h[i] = new Vector2(x, y + 0.08f - i * 0.005f);
+                h[9] = new Vector2(x, y);
+                return h;
+            }
+            overlay.SetRaw(new Vector2[478], pose, new[] { Hand(0.30f, 0.40f), Hand(0.70f, 0.42f) }, 10.0);
+            overlay.CopyTo(snap);
+            var ok = CalibrationWizard.Evaluate(snap, 10.1, 0.5f);
+            overlay.SetRaw(new Vector2[478], pose, new[] { Hand(0.30f, 0.80f) }, 10.0);
+            overlay.CopyTo(snap);
+            var low = CalibrationWizard.Evaluate(snap, 10.1, 0.5f);
+            var stale = CalibrationWizard.Evaluate(snap, 12.0, 0.5f);
+            Check(ok.AllOk && !low.RightHand && !low.LeftHand && low.Hint == "Left hand is not detected" && !stale.Head,
+                $"wizard pose check: both hands at nose height pass; a low hand or stale data fail with a hint ('{low.Hint}')");
+
+            // First start opens the wizard; iPhone-only skips the pose step; finishing marks it done.
+            PlayerPrefs.DeleteKey("AvaTrack.CalibrationWizardDone");
+            CalibrationWizard wizard = controller.Wizard;
+            wizard.Open();
+            bool atSource = wizard.Current == CalibrationWizard.Step.Source && root.Q("calibration-wizard").style.display == DisplayStyle.Flex;
+            wizard.ChooseSource(1);
+            bool iphoneSkipsPose = session.IsTracking && wizard.Current == CalibrationWizard.Step.Face;
+            typeof(CalibrationWizard).GetMethod("SkipStep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(wizard, null);
+            bool done = wizard.Current == CalibrationWizard.Step.Done && session.WizardDone;
+            wizard.Close();
+            session.StopTracking();
+            Check(atSource && iphoneSkipsPose && done && !wizard.IsOpen,
+                "calibration wizard: source first, iPhone-only skips the pose, finishing saves it as done");
+
+            float u0 = session.UpperArmRatio, l0 = session.LowerArmRatio;
+            session.SetArmRatios(0.95f, 0.70f);
+            bool applied = session.Webcam == null || (Mathf.Approximately(session.Webcam.Assembler.UpperArmRatio, 0.95f)
+                                                       && Mathf.Approximately(session.Webcam.Assembler.LowerArmRatio, 0.70f));
+            Check(Mathf.Approximately(session.UpperArmRatio, 0.95f) && applied, "measured arm proportions are saved and used by the arm solver");
+            session.SetArmRatios(u0, l0);
+            PlayerPrefs.DeleteKey("AvaTrack.CalibrationWizardDone");
         }
 
         private static void RunCameraPreview(StudioSession session, StudioUIController controller, VisualElement root)
