@@ -21,7 +21,7 @@ namespace AvaTrack.Core.Profiles
         public RangePair brows = new RangePair { min = 0f, max = 1f };
         public RangePair cheeks = new RangePair { min = 0f, max = 1f };
         public RangePair mouthOpen = new RangePair { min = 0f, max = 0.85f };
-        public RangePair mouthLateral = new RangePair { min = 0f, max = 0.50f };
+        public RangePair mouthLateral = new RangePair { min = 0f, max = 0.80f };
     }
 
     [Serializable]

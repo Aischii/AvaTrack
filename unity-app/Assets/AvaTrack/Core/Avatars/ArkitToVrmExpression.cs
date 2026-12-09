@@ -95,21 +95,35 @@ namespace AvaTrack.Core.Avatars
 
             // --- Visemes (A / I / U / E / O), shaped the way uLipSync -> VRM adapters conventionally do.
             // A = open jaw, U = puckered, O = funneled, I = widened, E = stretched/half-open.
-            w.Aa = Mathf.Clamp01(jawOpen * 0.85f + funnel * 0.15f);
-            w.Ih = Mathf.Clamp01(stretchAvg * 0.55f + jawOpen * 0.25f);
-            w.Ou = Mathf.Clamp01(pucker * 0.9f + funnel * 0.1f);
-            w.Ee = Mathf.Clamp01(stretchAvg * 0.6f + smileAvg * 0.25f);
-            w.Oh = Mathf.Clamp01(funnel * 0.85f + jawOpen * 0.2f);
+            // One mouth, one vowel at a time: how far the mouth opens sets the total, the lip shape decides how
+            // it splits between the five, so they never stack up to several shapes at full strength.
+            float round = Mathf.Max(pucker, funnel);
+            float wide = Mathf.Max(stretchAvg, smileAvg * 0.5f);
+            float amount = Mathf.Clamp01(Mathf.Max(jawOpen, Mathf.Max(round * 0.9f, wide * 0.5f)));
+            float sA = jawOpen * (1f - round) * (1f - wide);
+            float sO = funnel * (0.3f + jawOpen);
+            float sU = pucker * (1.2f - jawOpen);
+            float sI = wide * (1f - jawOpen);
+            float sE = wide * jawOpen;
+            float sum = sA + sO + sU + sI + sE;
+            if (sum > 1e-4f && amount > 0f)
+            {
+                float k = amount / sum;
+                w.Aa = Mathf.Clamp01(sA * k);
+                w.Oh = Mathf.Clamp01(sO * k);
+                w.Ou = Mathf.Clamp01(sU * k);
+                w.Ih = Mathf.Clamp01(sI * k);
+                w.Ee = Mathf.Clamp01(sE * k);
+            }
 
             // --- Emotions.
             w.Happy = Mathf.Clamp01(smileAvg * 0.75f + (squintL + squintR) * 0.125f);
             w.Angry = Mathf.Clamp01((browDownL + browDownR) * 0.4f + frownAvg * 0.25f);
             w.Sad = Mathf.Clamp01(frownAvg * 0.6f + browInnerUp * 0.45f);
-            w.Surprised = Mathf.Clamp01(
-                jawOpen * 0.45f
-                + browInnerUp * 0.3f
-                + (browOuterUpL + browOuterUpR) * 0.15f
-                + (eyeWideL + eyeWideR) * 0.15f);
+            // Surprise needs raised brows or wide eyes; an open mouth only strengthens it (talking is not surprise).
+            float browsUp = Mathf.Max(browInnerUp, (browOuterUpL + browOuterUpR) * 0.5f);
+            float wideEyes = (eyeWideL + eyeWideR) * 0.5f;
+            w.Surprised = Mathf.Clamp01((browsUp * 0.7f + wideEyes * 0.3f) * (0.6f + 0.4f * jawOpen));
 
             // Relaxed is the residual calm state: only meaningful when the face is not doing anything else.
             float arousal = Mathf.Max(Mathf.Max(w.Happy, w.Angry), Mathf.Max(w.Sad, w.Surprised));

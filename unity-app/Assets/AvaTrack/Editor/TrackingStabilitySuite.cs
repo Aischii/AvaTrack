@@ -69,6 +69,7 @@ namespace AvaTrack.Editor
             OrientationChecks();
             FaceShapingChecks();
             HandArmChecks();
+            VisemeChecks();
             HeadPipelineChecks(details);
             HandPipelineChecks(details);
             RecorderChecks();
@@ -127,11 +128,12 @@ namespace AvaTrack.Editor
                 var straight = new FaceSample { t = 1.0, matrix = MatrixValues(Matrix4x4.TRS(new Vector3(0, 0, -45), Quaternion.identity, Vector3.one)) };
                 asm.SolveFace(straight, face);
                 float headOff = Quaternion.Angle(face.HeadRotation, Quaternion.identity);
-                // A person turning to their own left turns their face towards the image's right (+x in camera space).
+                // MediaPipe face matrices have depth pointing away from the camera; with that, +20 deg about y here is
+                // the person turning to their own right (matched to a real log where the old sign was backwards).
                 var turned = new FaceSample { t = 1.1, matrix = MatrixValues(Matrix4x4.TRS(new Vector3(0, 0, -45), Quaternion.Euler(0, 20, 0), Vector3.one)) };
                 asm.SolveFace(turned, face);
                 float yaw = Mathf.DeltaAngle(0f, face.HeadRotation.eulerAngles.y);
-                bool yawOk = mirror ? yaw > 15f : yaw < -15f; // avatar +yaw = its right
+                bool yawOk = mirror ? yaw < -15f : yaw > 15f; // avatar +yaw = its right; mirrored = turns like a reflection
                 Check(headOff < 1f && yawOk, $"{m}: head neutral when facing camera ({headOff:F1} deg) and turns the right way (yaw {yaw:F0})");
 
                 // Hands: MediaPipe's "Right" is the person's right hand.
@@ -179,6 +181,26 @@ namespace AvaTrack.Editor
         }
 
         /// <summary>Elbows out of frame, right hand raised beside the face: the arm comes from the hand.</summary>
+        private static void VisemeChecks()
+        {
+            UnifiedFaceFrame F(params (ArkitBlendshape s, float v)[] w)
+            {
+                var f = new UnifiedFaceFrame { IsValid = true };
+                foreach (var (sh, v) in w) f.Blendshapes[(int)sh] = v;
+                return f;
+            }
+            float Sum(AvaTrack.Core.Avatars.VrmExpressionWeights w) => w.Aa + w.Ih + w.Ou + w.Ee + w.Oh;
+
+            var open = AvaTrack.Core.Avatars.ArkitToVrmExpression.Synthesize(F((ArkitBlendshape.JawOpen, 1f)));
+            Check(open.Aa > 0.95f && Sum(open) < 1.01f && open.Surprised < 0.05f,
+                $"open jaw is A only, not surprise (A {open.Aa:F2}, total {Sum(open):F2}, surprised {open.Surprised:F2})");
+            var talk = AvaTrack.Core.Avatars.ArkitToVrmExpression.Synthesize(F((ArkitBlendshape.JawOpen, 0.4f),
+                (ArkitBlendshape.MouthStretchLeft, 0.5f), (ArkitBlendshape.MouthStretchRight, 0.5f), (ArkitBlendshape.MouthFunnel, 0.3f)));
+            Check(Sum(talk) <= 0.41f && Sum(talk) > 0.3f, $"mixed mouth shapes share one total ({Sum(talk):F2} for jaw 0.40)");
+            var pout = AvaTrack.Core.Avatars.ArkitToVrmExpression.Synthesize(F((ArkitBlendshape.MouthPucker, 0.8f)));
+            Check(pout.Ou > pout.Aa && pout.Ou > 0.5f, $"pursed lips read as U ({pout.Ou:F2})");
+        }
+
         private static void HandArmChecks()
         {
             var asm = new MediaPipeFrameAssembler { Mirror = true, FilterLandmarks = false, ImageAspect = 4f / 3f, DistanceToCameraCm = 80f };

@@ -88,7 +88,12 @@ namespace AvaTrack.Tracking.MediaPipe
                     Vector3 up = CameraToAvatar(new Vector3(m.m01, m.m11, m.m21), mirror);
                     if (forward.sqrMagnitude > 1e-5f && up.sqrMagnitude > 1e-5f)
                     {
-                        target.HeadRotation = Quaternion.LookRotation(forward.normalized, up.normalized);
+                        // MediaPipe's face matrix has its depth axis pointing away from the camera (the face sits at
+                        // +z, about 30 cm out). Seen from our camera space that flips the sense of yaw and pitch while
+                        // roll and the neutral pose stay put: conjugate by the z flip. Confirmed on a real log where
+                        // looking left/down turned the avatar right/up.
+                        Quaternion q = Quaternion.LookRotation(forward.normalized, up.normalized);
+                        target.HeadRotation = new Quaternion(-q.x, -q.y, q.z, q.w);
                     }
 
                     target.HeadPosition = CameraToAvatar(new Vector3(m.m03, m.m13, m.m23), mirror) * 0.01f;
