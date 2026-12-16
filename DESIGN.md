@@ -107,6 +107,7 @@ Section headers in sentence case ("Tracking source"), not all caps. Help text is
 | Switch | `.switch` + `.switch-knob` | Every Toggle: label left, 36×20 pill on the right, white knob; `:checked` turns it accent and moves the knob. No square checkboxes. |
 | Text or number field | `.unity-base-text-field__input` | Same fill, border and 8 px radius as dropdowns. |
 | Hotkey row | `.hotkey-row` + `.hotkey-key` | Name left, key box right. `.is-listening` while waiting for a key, `.is-on` while the expression is active. |
+| Record button | `.record-dot`, `.is-recording` | `--accent-record` (dark `#EF4444`, light `#DC2626`). A red dot; while recording, a white square on red. |
 | Level meter | `.mic-meter` + `.mic-meter-fill` | 6 px rounded bar, live colour. |
 | Warning text | `.diag-warning` | `--accent-warn`, hidden when there is nothing to warn about. |
 | Scrollbar | Unity scroller | 6 px rounded pill thumb, no track or arrows, `--scroll-thumb`. Applies to every ScrollView under `studio-root`. |

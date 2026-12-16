@@ -144,6 +144,18 @@
     -unity-background-image-tint-color: #FFFFFF;
 }
 
+.record-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background-color: var(--accent-record);
+}
+
+/* Recording: the dot becomes a white stop square on red. */
+.icon-btn.is-recording { background-color: var(--accent-record); }
+.icon-btn.is-recording .record-dot { background-color: #FFFFFF; border-radius: 3px; }
+.studio-root .primary.is-recording { background-color: var(--accent-record); }
+
 .icon-avatar { background-image: url("../Icons/avatar.svg"); }
 .icon-tracking { background-image: url("../Icons/tracking.svg"); }
 .icon-output { background-image: url("../Icons/output.svg"); }
@@ -1008,5 +1020,5 @@
     min-height: 28px;
 }
 .studio-root .unity-base-text-field__input:focus { border-color: var(--accent-primary); }
-.studio-root .unity-integer-field > .unity-base-field__label { min-width: 60px; color: var(--text-secondary); }
+.studio-root .unity-integer-field > .unity-base-field__label { min-width: 60px; color: var(--text-muted); }
 .studio-root .diag-warning { color: var(--accent-warn); white-space: normal; margin-top: 4px; }

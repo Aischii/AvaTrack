@@ -98,15 +98,17 @@ namespace AvaTrack.UI.Studio
         public bool IsActive(string expressionId) => _active.TryGetValue(expressionId, out bool a) && a;
 
         // ---- App-wide actions (not per avatar) ----
-        public const string Recenter = "@recenter", ClearExpressions = "@clear";
-        public static readonly string[] ActionIds = { Recenter, ClearExpressions };
-        public static string ActionLabel(string id) => id == Recenter ? "Re-center head" : "Clear expressions";
+        public const string Recenter = "@recenter", ClearExpressions = "@clear", RecordMotion = "@record";
+        public static readonly string[] ActionIds = { Recenter, ClearExpressions, RecordMotion };
+        public static string ActionLabel(string id) => id == Recenter ? "Re-center head"
+            : id == ClearExpressions ? "Clear expressions" : "Start / stop recording";
 
-        /// <summary>Action id → combo (empty = none). Defaults: Ctrl+Shift+R, Ctrl+Shift+E.</summary>
+        /// <summary>Action id → combo (empty = none). Defaults: Ctrl+Shift+R, Ctrl+Shift+E, Ctrl+Shift+F9.</summary>
         public Dictionary<string, string> Global { get; } = new Dictionary<string, string>
         {
             { Recenter, "Ctrl+Shift+R" },
             { ClearExpressions, "Ctrl+Shift+E" },
+            { RecordMotion, "Ctrl+Shift+F9" },
         };
 
         /// <summary>Raised with an action id when its hotkey is pressed, and after a global binding changes (id null).</summary>
@@ -178,7 +180,7 @@ namespace AvaTrack.UI.Studio
             }
             AvatarProfileData profile = session.Host.Profile;
             bool hadListen = Listening != null;
-            Handle(pressed, profile, (id, on) => session.Host.Current.SetExpression(id, 1f, on));
+            Handle(pressed, profile, (id, on) => session.Host.SetExpression(id, 1f, on));
             if (hadListen && Listening == null && !session.HasAvatar) return;
             if (hadListen && Listening == null) session.Host.SaveProfile();
         }

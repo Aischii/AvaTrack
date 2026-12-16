@@ -18,6 +18,7 @@ Every output comes from a separate capture camera (`CaptureRig`), not from the w
 | **Spout2 (OBS)** | Done | KlakSpout shares the texture on the GPU with transparency. Sender name "AvaTrack". Needs Direct3D 11 and the Spout2 plugin in OBS. |
 | **Transparent PNG** | Done | `Ctrl + P` renders off-screen at the output size and saves to `Pictures/AvaTrack/`. |
 | **AvaTrack Camera** | Built, not yet confirmed in an app | Windows 11 virtual webcam, see §2.1 |
+| **Motion capture** | Built, not yet tried in a live session | Saves `.vrma` and `.bvh`, see §2.2 |
 | **Transparent desktop overlay** | Planned | Borderless always-on-top window with `Alt + O` click-through |
 | **VMC / OSC sending** | Planned | AvaTrack receives VMC today ([03 §5](03-tracking-and-calibration.md#5-vmc-receive)) but doesn't send it |
 
@@ -35,6 +36,22 @@ A webcam for Discord, Zoom, Meet, Teams and browsers: 1280 × 720 at 30 fps.
 - Other output sizes are stretched to 16:9.
 
 If the camera doesn't start, the card shows Windows' error code. How the DLL works: [native/vcam](../native/vcam/README.md).
+
+### 2.2 Motion capture
+
+Output tab → **Record**, the red dot in the live bar, or `Ctrl + Shift + F9`. Tracking must be running. Stopping saves two files to `Documents/AvaTrack/Motion`, at 30 (default) or 60 frames per second:
+
+| File | Contents | For |
+| :--- | :--- | :--- |
+| `.vrma` (VRM Animation 1.0) | Body, fingers, gaze, expressions | VRM viewers and apps, Unity with UniVRM |
+| `.bvh` | Body and fingers | Blender, Maya, MotionBuilder and others |
+
+- It records the avatar after every filter, so mirroring, calibration, motion style, away mode and expression hotkeys are all in the result.
+- The skeleton is stored as a T-pose, so the motion fits other humanoid avatars. Avatars that rest in an A-pose are straightened first.
+- The face is saved as the VRM presets (emotions, vowels, blinks), which every VRM avatar has. The 52 ARKit values are not saved.
+- The hips stay in place, because tracking covers the upper body only.
+- A recording stops and saves at 10 minutes, when another avatar loads, or when the app closes.
+- BVH is in centimetres. In Blender's BVH import, set **Scale** to 0.01.
 
 ---
 

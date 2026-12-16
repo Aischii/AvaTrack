@@ -8,7 +8,7 @@ namespace AvaTrack.UI.Studio
     /// <summary>
     /// Command-line hooks for the player, used for scripted checks and for opening an avatar from a shortcut:
     /// <c>-avatrack-avatar &lt;path&gt;</c>, <c>-avatrack-theme light|dark</c>, <c>-avatrack-mode simple|advanced</c>,
-    /// <c>-avatrack-card avatar|tracking|output|settings</c>, <c>-avatrack-library &lt;folder&gt;</c> (start menu
+    /// <c>-avatrack-card avatar|tracking|output|motion|settings</c>, <c>-avatrack-library &lt;folder&gt;</c> (start menu
     /// avatar folder), <c>-avatrack-menu-walk</c> (start the mannequin's walk now),
     /// <c>-avatrack-screenshot &lt;png&gt;</c> (captures the window, UI included, then quits).
     /// </summary>

@@ -180,8 +180,11 @@ namespace AvaTrack.Avatars
                 return;
             }
 
-            _overrides[key] = active ? Mathf.Clamp01(weight) : 0f;
-            TrySetRuntimeWeight(key, _overrides[key]);
+            // Switching off hands the expression back to tracking instead of pinning it at zero.
+            float value = active ? Mathf.Clamp01(weight) : 0f;
+            if (active) _overrides[key] = value;
+            else _overrides.Remove(key);
+            TrySetRuntimeWeight(key, value);
         }
 
         public void SetHandGestureOverride(bool isLeftHand, HandGesture? gestureOverride)
@@ -347,7 +350,8 @@ namespace AvaTrack.Avatars
                     continue;
                 }
 
-                string presetName = preset.ToString();
+                // Every custom clip has the preset "custom", so those are told apart by name.
+                string presetName = preset == ExpressionPreset.custom ? clip.name : preset.ToString();
                 ExpressionKey key = vrm.Expression.CreateKey(clip);
                 _runtimeKeys.Add(key);
                 _expressionKeysByPresetName[presetName] = key;

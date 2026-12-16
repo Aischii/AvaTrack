@@ -13,10 +13,10 @@ In this order:
    - [ ] Expression capture, then compare expressions before and after.
    - [ ] Mic lip sync with a real voice, and expression hotkeys while OBS or a game is focused.
    - [ ] VMC receive from a real sender.
-2. **Phase 6, motion capture record and export** (§3.4): the last part of the Tracking Kit.
-3. **Real VRChat avatars** (§2.3): export three with the real SDK. The same avatars can check VRCFT mode (§3.5).
-4. **Rest of Milestone 3** (§3.2): radial wheel, desktop overlay, photo studio.
-5. **Milestone 4**: performance, error handling and an installer.
+   - [ ] Motion capture: record a live take, then open the `.vrma` in a VRM app and the `.bvh` in Blender.
+2. **Real VRChat avatars** (§2.3): export three with the real SDK. The same avatars can check VRCFT mode (§3.5).
+3. **Rest of Milestone 3** (§3.2): radial wheel, desktop overlay, photo studio.
+4. **Milestone 4**: performance, error handling and an installer.
 
 ## Milestone 0 — Technical Validation Spike
 **Goal**: De-risk the two hardest technical assumptions before building full features.
@@ -89,10 +89,11 @@ In this order:
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2ExporterInteropSuite.RunAll
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M3VerificationSuite.RunAll
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.TrackingStabilitySuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.MotionCaptureSuite.RunAll
 # Manual: 15 s of OpenSeeFace on the first webcam, with someone in front of it.
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.OpenSeeFaceLiveCheck.Run
 ```
-Latest results: M3 106 checks and tracking stability 84 checks, all passing (10 December 2026).
+Latest results: M3 108, tracking stability 84 and motion capture 32 checks, all passing (17 December 2026).
 
 Reports are written to `unity-app/artifacts/verification/*.json`.
 
@@ -142,7 +143,7 @@ The bottom bar, cards and checklist described here were later replaced by the si
 - [x] Calibration wizard (source → hands beside face with arm-proportion measurement → neutral face); automatic 3 s quick calibration on later starts.
 - [x] Side panel: steps Avatar / Camera / Calibration / Send to OBS, tabs Setup / Body / Face / Output / Status, one-line help per option; thin themed scrollbars; [DESIGN.md](../DESIGN.md).
 
-### 3.4 Tracking Kit & feature parity — phases 1–5 built, phase 6 next
+### 3.4 Tracking Kit & feature parity — all six phases built
 Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCast, OpenSeeFace, Kalidokit, SysMocap, XR Animator and OpenVtuber; techniques are re-implemented, no code copied.
 - **Phase 1 — Tracking feel** *(done, `66bc48c`)*
   - [x] One Euro smoothing with a fifth level, Smoothest.
@@ -168,8 +169,11 @@ Design: [09 — AvaTrack Tracking Kit](09-tracking-kit.md). Ideas come from VRCa
 - **Phase 5 — OpenSeeFace** *(built; movement directions need a check on a person)*
   - [x] Tracker mode "Light (OpenSeeFace)" (Body tab): AvaTrack starts and stops the bundled `facetracker.exe` (OpenSeeFace v1.20.5, BSD-2) on the chosen camera and reads its UDP packets (own parser). Head, blinks, gaze, brows and mouth; no hands or arms, the body follows the head. The head zero settles over the first half second.
   - [x] Not in git: `scripts/fetch-openseeface.ps1` downloads it to `unity-app/ThirdParty/OpenSeeFace`; the player build copies Binary, models and licences (about 200 MB) to StreamingAssets.
-- **Phase 6 — Mocap record & export** *(next)*
-  - [ ] Record tracking sessions and export BVH and VRMA.
+- **Phase 6 — Mocap record & export** *(built; needs a live take)*
+  - [x] Records the posed avatar (up to 60 samples per second, 10 minutes) from the Output tab, the live bar or `Ctrl+Shift+F9`.
+  - [x] `.vrma` with body, fingers, gaze and expressions; `.bvh` with body and fingers; 30 or 60 fps; written in the background.
+  - [x] `MotionCaptureSuite` reads both files back with UniVRM and compares every joint with the avatar (within 0.1 mm). Blender 5.2 imports the BVH.
+  - [x] Fixed on the way: switching an expression hotkey off left that expression stuck at zero, and all custom VRM expressions shared one hotkey.
 - **Exit criteria**: a user presses Start with any mix of webcam, iPhone and VMC devices and every body part uses the best signal without choosing a source; all phases verified by suites and a real-webcam session.
 
 ### 3.5 Face modes and Look — built and verified

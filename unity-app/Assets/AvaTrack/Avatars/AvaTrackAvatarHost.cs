@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AvaTrack.Core.Avatars;
+using AvaTrack.Core.Mocap;
 using AvaTrack.Core.Profiles;
 using AvaTrack.Core.Tracking;
 using UnityEngine;
@@ -114,6 +116,9 @@ namespace AvaTrack.Avatars
             }
 
             Current = adapter;
+            _skeleton = MotionSkeleton.Capture(adapter.RootObject);
+            _toggled.Clear();
+            _faceSeen = false;
             Profile = AvatarProfileStore.Load(adapter.AvatarKey, adapter.DisplayName);
             adapter.ActiveFaceTier = Profile.ResolveFaceTier(adapter.SupportedFaceTiers);
             adapter.SetHandPhysicsCollision(Profile.handsCollideWithSpringBones);
@@ -186,9 +191,38 @@ namespace AvaTrack.Avatars
             Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);
         }
 
+        /// <summary>Switches an avatar expression on or off; while on, it replaces the tracked weight.</summary>
         public void SetExpression(string expressionId, float weight, bool active)
         {
+            if (active) _toggled[expressionId] = weight;
+            else _toggled.Remove(expressionId);
             Current?.SetExpression(expressionId, weight, active);
+        }
+
+        private readonly Dictionary<string, float> _toggled = new Dictionary<string, float>();
+        private readonly UnifiedFaceFrame _recordedFace = new UnifiedFaceFrame();
+        private MotionSkeleton _skeleton;
+        private bool _faceSeen;
+
+        /// <summary>Running motion recording, sampled after the avatar is posed. Null when not recording.</summary>
+        public MotionRecorder Recorder { get; private set; }
+
+        /// <summary>False when the avatar has no humanoid skeleton to record.</summary>
+        public bool CanRecordMotion => Current != null && _skeleton != null;
+
+        public bool StartRecording()
+        {
+            if (!CanRecordMotion) return false;
+            Recorder = new MotionRecorder(_skeleton);
+            return true;
+        }
+
+        /// <summary>Ends the recording and returns it, or null when there was none.</summary>
+        public MotionClip StopRecording()
+        {
+            MotionClip clip = Recorder?.Clip;
+            Recorder = null;
+            return clip;
         }
 
         public void SetHandGestureOverride(bool isLeftHand, HandGesture? gesture)
@@ -253,6 +287,8 @@ namespace AvaTrack.Avatars
             }
 
             Current = null;
+            _skeleton = null;
+            Recorder = null;
         }
 
         private void LateUpdate()
@@ -272,6 +308,13 @@ namespace AvaTrack.Avatars
             {
                 Current.ApplyFace(_pendingFace, RangeSettings);
                 _hasFaceFrame = false;
+                _faceSeen = true;
+            }
+
+            if (Recorder != null)
+            {
+                if (_faceSeen) FaceRangeMapper.ApplyTo(_pendingFace, _recordedFace, RangeSettings);
+                Recorder.Sample(Time.realtimeSinceStartupAsDouble, _faceSeen ? _recordedFace : null, _toggled);
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using AvaTrack.Avatars;
+using AvaTrack.Core.Mocap;
 using AvaTrack.Core.Avatars;
 using AvaTrack.Core.Outputs;
 using AvaTrack.Core.Tracking;
@@ -253,6 +254,7 @@ namespace AvaTrack.UI.Studio
             SetStatus($"Loading {Path.GetFileName(path)}…", false);
             try
             {
+                StopMotionRecording(); // a recording belongs to one avatar
                 await _host.LoadAsync(path);
                 AvatarPath = path;
                 EnsureLook();
@@ -460,8 +462,7 @@ namespace AvaTrack.UI.Studio
                 _hotkeys = new ExpressionHotkeys();
                 foreach (string id in ExpressionHotkeys.ActionIds)
                 {
-                    string saved = PlayerPrefs.GetString("AvaTrack.Hotkey" + id, null);
-                    if (saved != null) _hotkeys.Global[id] = saved;
+                    if (PlayerPrefs.HasKey("AvaTrack.Hotkey" + id)) _hotkeys.Global[id] = PlayerPrefs.GetString("AvaTrack.Hotkey" + id);
                 }
                 _hotkeys.GlobalAction += OnHotkeyAction;
                 return _hotkeys;
@@ -479,6 +480,7 @@ namespace AvaTrack.UI.Studio
             }
             if (id == ExpressionHotkeys.Recenter) Recenter();
             else if (id == ExpressionHotkeys.ClearExpressions) SetStatus("Expressions cleared", false);
+            else if (id == ExpressionHotkeys.RecordMotion) ToggleMotionRecording();
             Changed?.Invoke();
         }
 
@@ -1198,6 +1200,106 @@ namespace AvaTrack.UI.Studio
             _debugLog.Flush();
         }
 
+        // ---- Motion capture -----------------------------------------------------------------------
+
+        /// <summary>Frames per second offered for the exported files.</summary>
+        public static readonly int[] MotionRates = { 30, 60 };
+        private Task<string> _motionSave;
+
+        public static string MotionFolder =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AvaTrack", "Motion");
+
+        public bool IsRecordingMotion => _host != null && _host.Recorder != null;
+        public bool IsSavingMotion => _motionSave != null;
+        public double MotionSeconds => IsRecordingMotion ? _host.Recorder.Clip.Duration : 0d;
+
+        /// <summary>Path of the last saved .vrma; the .bvh sits next to it.</summary>
+        public string LastMotionPath { get; private set; } = string.Empty;
+
+        public int MotionRate
+        {
+            get => PlayerPrefs.GetInt("AvaTrack.MotionRate", 30) == 60 ? 60 : 30;
+            set => PlayerPrefs.SetInt("AvaTrack.MotionRate", value);
+        }
+
+        public void ToggleMotionRecording()
+        {
+            if (IsRecordingMotion) StopMotionRecording();
+            else StartMotionRecording();
+        }
+
+        /// <summary>Records what the avatar does, so every source, filter and expression hotkey is in the result.</summary>
+        public bool StartMotionRecording()
+        {
+            if (IsRecordingMotion || IsSavingMotion) return false;
+            string problem = !HasAvatar ? "Load an avatar before recording"
+                : !_host.CanRecordMotion ? "This avatar has no humanoid skeleton to record"
+                : !IsTracking ? "Start tracking before recording" : null;
+            if (problem != null)
+            {
+                SetStatus(problem, true);
+                return false;
+            }
+            _host.StartRecording();
+            LogEvent("motion recording started");
+            SetStatus("Recording motion", false);
+            Changed?.Invoke();
+            return true;
+        }
+
+        /// <summary>Ends the recording and writes a .vrma and a .bvh in the background.</summary>
+        public void StopMotionRecording(string folder = null)
+        {
+            if (!IsRecordingMotion) return;
+            MotionClip clip = _host.StopRecording();
+            LogEvent("motion recording stopped");
+            if (clip.Frames.Count < 2)
+            {
+                SetStatus("Nothing was recorded", true);
+                Changed?.Invoke();
+                return;
+            }
+            string name = string.Join("_", AvatarName.Split(Path.GetInvalidFileNameChars())).Trim();
+            string path = Path.Combine(folder ?? MotionFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+            int rate = MotionRate;
+            _motionSave = Task.Run(() => SaveMotion(clip, path, rate));
+            SetStatus("Saving motion…", false);
+            Changed?.Invoke();
+        }
+
+        private static string SaveMotion(MotionClip clip, string path, int rate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path + ".vrma", VrmaWriter.Write(clip, rate));
+            File.WriteAllText(path + ".bvh", BvhWriter.Write(clip, rate));
+            return path + ".vrma";
+        }
+
+        /// <summary>Stops at the time limit and reports a finished save. Called every frame.</summary>
+        public void UpdateMotionRecording()
+        {
+            if (IsRecordingMotion && _host.Recorder.IsFull) StopMotionRecording();
+            if (_motionSave == null || !_motionSave.IsCompleted) return;
+            Task<string> done = _motionSave;
+            _motionSave = null;
+            if (done.IsFaulted)
+            {
+                SetStatus("Could not save the motion: " + done.Exception.GetBaseException().Message, true);
+            }
+            else
+            {
+                LastMotionPath = done.Result;
+                SetStatus($"Saved {Path.GetFileNameWithoutExtension(LastMotionPath)} (.vrma and .bvh)", false);
+            }
+            Changed?.Invoke();
+        }
+
+        public void OpenMotionFolder()
+        {
+            Directory.CreateDirectory(MotionFolder);
+            Application.OpenURL(new Uri(MotionFolder).AbsoluteUri);
+        }
+
         // ---- Loop ---------------------------------------------------------------------------------
 
         private void Update()
@@ -1205,6 +1307,7 @@ namespace AvaTrack.UI.Studio
             EnsureLook();
             FinishExpressionCaptureIfDone();
             RestoreVirtualCamera();
+            UpdateMotionRecording();
             Hotkeys.Tick(this);
             if (_viewSaveAt > 0f && Time.realtimeSinceStartup >= _viewSaveAt)
             {
@@ -1252,6 +1355,10 @@ namespace AvaTrack.UI.Studio
 
         private void OnDestroy()
         {
+            // Closing the app must not lose the take.
+            StopMotionRecording();
+            try { _motionSave?.Wait(); }
+            catch (AggregateException ex) { Debug.LogException(ex); }
             if (_viewSaveAt > 0f) SaveView();
             StopTracking(notify: false);
             _spout?.StopOutput();

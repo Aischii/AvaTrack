@@ -62,7 +62,7 @@ The front door, like a game title screen. It covers the studio until an avatar i
 | | option card           | |                                                  |
 | | control and help text | |                                                  |
 | +-----------------------+ |                                                  |
-| [       Away mode       ] |        ( Calib )( Away )( Photo )( Live )( Hide )|
+| [       Away mode       ] |        (Calib)(Away)(Photo)(Rec)(Live)(Hide)    |
 +------------------------------------------------------------------------------+
 ```
 
@@ -71,12 +71,12 @@ The front door, like a game title screen. It covers the studio until an avatar i
 | **Setup** | Avatar, tracking source, camera and its warnings, mirror, calibration, Simple/Advanced, theme, shortcuts |
 | **Body** | Motion style, responsiveness, head movement, re-center and its hotkeys, auto re-zero, tracker mode |
 | **Face** | Face strength, face mode, limits for this avatar, expression capture, microphone lip sync, expression hotkeys |
-| **Output** | Look, OBS (Spout2), virtual camera; in Advanced also resolution and background |
+| **Output** | Look, OBS (Spout2), virtual camera, motion capture; in Advanced also resolution and background |
 | **Status** | Tracking status, iPhone address, VMC receive; in Advanced also test recordings and debug log |
 
 - **Side panel**: 360 px. **Hide settings «** collapses it and **»** brings it back.
 - **Camera preview**: docked at the top of the panel, mirrored, with an optional overlay of the detected points.
-- **Live bar**: Calibrate, Away, Save PNG, Go live, Hide UI. It fades after a few idle seconds if that is switched on.
+- **Live bar**: Calibrate, Away, Save PNG, Record motion, Go live, Hide UI. It fades after a few idle seconds if that is switched on.
 - **Toasts** (top right): info fades; errors stay until dismissed.
 - **Viewport**: left-drag pans, scroll zooms, right-drag orbits, double-click resets. The view is also the output framing and is saved per avatar.
 
@@ -129,6 +129,7 @@ These work everywhere, also while OBS or a game is focused, and can be changed:
 | :--- | :--- | :--- |
 | `Ctrl + Shift + R` | Re-center head and body | Body tab |
 | `Ctrl + Shift + E` | Turn off expressions switched on by hotkeys | Body tab |
+| `Ctrl + Shift + F9` | Start or stop motion recording | Output tab |
 | None by default | Toggle one avatar expression | Face tab, per avatar |
 
 AvaTrack only reads these keys. The focused app still receives them.

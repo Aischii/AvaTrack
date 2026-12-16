@@ -245,6 +245,17 @@
                         </ui:VisualElement>
                         <ui:Label text="A webcam called &quot;AvaTrack Camera&quot; for Discord, Zoom, Meet, Teams or a browser (1280 × 720, 30 fps). Installing asks Windows for admin once. Video calls have no transparency, so pick a background colour under Background." class="option-help" />
                     </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Motion capture" class="option-title" />
+                        <ui:Label name="motion-status" text="" class="muted" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="motion-btn" text="Record" class="primary" />
+                            <ui:Button name="motion-folder-btn" text="Open folder" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:DropdownField name="motion-rate" />
+                        <ui:VisualElement name="motion-hotkey-list" />
+                        <ui:Label text="Records your avatar's motion and saves two files in Documents/AvaTrack/Motion: .vrma for VRM apps (body, fingers, gaze, expressions) and .bvh for Blender and other 3D tools (body and fingers; import into Blender with Scale 0.01). Up to 10 minutes." class="option-help" />
+                    </ui:VisualElement>
                     <ui:VisualElement class="option-card advanced-only">
                         <ui:Label text="Resolution" class="option-title" />
                         <ui:DropdownField name="output-resolution" />
@@ -299,6 +310,9 @@
                 </ui:Button>
                 <ui:Button name="live-photo" class="icon-btn" tooltip="Save PNG (Ctrl+P)">
                     <ui:VisualElement class="icon icon-photo" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="live-record" class="icon-btn" tooltip="Record motion">
+                    <ui:VisualElement class="record-dot" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="live-golive" class="icon-btn" tooltip="Go live to OBS">
                     <ui:VisualElement class="icon icon-golive" picking-mode="Ignore" />

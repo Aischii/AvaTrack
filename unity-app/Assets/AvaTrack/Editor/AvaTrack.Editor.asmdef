@@ -15,7 +15,8 @@
     "UniGLTF.Utils",
     "UniHumanoid",
     "Mediapipe.Runtime",
-    "uLipSync.Runtime"
+    "uLipSync.Runtime",
+    "Unity.Timeline"
   ],
   "includePlatforms": [
     "Editor"

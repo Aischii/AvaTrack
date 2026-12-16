@@ -125,6 +125,9 @@ namespace AvaTrack.UI.Studio
             Click("live-calibrate", () => _session.Calibrate());
             Click("live-away", () => _session.AwayMode = !_session.AwayMode);
             Click("live-photo", CapturePng);
+            Click("live-record", () => _session.ToggleMotionRecording());
+            Click("motion-btn", () => _session.ToggleMotionRecording());
+            Click("motion-folder-btn", () => _session.OpenMotionFolder());
             Click("live-golive", () => _session.SetSpout(!_session.IsSpoutActive));
             Click("live-hide", () => SetZen(true));
 
@@ -231,6 +234,9 @@ namespace AvaTrack.UI.Studio
             // Output card.
             Click("spout-btn", () => _session.SetSpout(!_session.IsSpoutActive));
             Click("png-btn", CapturePng);
+            Dropdown("motion-rate", StudioSession.MotionRates.Select(r => $"{r} frames per second").ToArray(),
+                _session != null ? Array.IndexOf(StudioSession.MotionRates, _session.MotionRate) : 0,
+                i => _session.MotionRate = StudioSession.MotionRates[i]);
             Dropdown("output-resolution", ResolutionChoices, (int)OutputResolution.Fhd1080,
                 i => _session.OutputResolution = (OutputResolution)i);
             Dropdown("output-background", BackgroundChoices, (int)BackgroundMode.Transparent,
@@ -309,10 +315,15 @@ namespace AvaTrack.UI.Studio
         /// <summary>Old card names (launch args, shortcuts) open the matching tab and show the panel.</summary>
         public void OpenCard(string id)
         {
-            string tab = id == "tracking" || id == "avatar" || id == "settings" ? "setup" : id;
+            string tab = id == "tracking" || id == "avatar" || id == "settings" ? "setup" : id == "motion" ? "output" : id;
             SetPanelCollapsed(false);
             SelectTab(tab);
             Refresh();
+            if (id == "motion")
+            {
+                VisualElement card = _root.Q("motion-hotkey-list")?.parent;
+                card?.schedule.Execute(() => card.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(card)).StartingIn(200);
+            }
         }
 
         public void SetPanelCollapsed(bool collapsed)
@@ -495,14 +506,16 @@ namespace AvaTrack.UI.Studio
 
         private void RefreshGlobalHotkeys()
         {
-            VisualElement list = _root.Q("global-hotkey-list");
-            if (list == null || _globalBuilt == _hotkeysBuilt) return;
+            if (_globalBuilt == _hotkeysBuilt) return;
             _globalBuilt = _hotkeysBuilt;
-            list.Clear();
+            _root.Q("global-hotkey-list")?.Clear();
+            _root.Q("motion-hotkey-list")?.Clear();
             ExpressionHotkeys hk = _session.Hotkeys;
             foreach (string id in ExpressionHotkeys.ActionIds)
             {
                 string action = id;
+                VisualElement list = _root.Q(id == ExpressionHotkeys.RecordMotion ? "motion-hotkey-list" : "global-hotkey-list");
+                if (list == null) continue;
                 var row = new VisualElement();
                 row.AddToClassList("hotkey-row");
                 row.Add(new Label(ExpressionHotkeys.ActionLabel(action)));
@@ -918,6 +931,24 @@ namespace AvaTrack.UI.Studio
             SetText("output-detail", live ? $"Live to OBS · {ResolutionChoices[(int)_session.OutputResolution]}" : "Not streaming");
             SetText("spout-btn", live ? "Stop OBS output" : "Send to OBS");
             _root.Q("spout-btn")?.EnableInClassList("is-live", live);
+
+            // Motion capture card.
+            bool motion = _session.IsRecordingMotion;
+            TimeSpan length = TimeSpan.FromSeconds(_session.MotionSeconds);
+            SetText("motion-status", motion ? $"Recording  {(int)length.TotalMinutes}:{length.Seconds:00}"
+                : _session.IsSavingMotion ? "Saving…"
+                : !hasAvatar ? "Load an avatar first."
+                : !tracking ? "Start tracking first."
+                : !string.IsNullOrEmpty(_session.LastMotionPath) ? $"Saved {Path.GetFileNameWithoutExtension(_session.LastMotionPath)}"
+                : "Ready");
+            SetText("motion-btn", motion ? "Stop and save" : "Record");
+            bool canRecord = motion || (hasAvatar && tracking && !_session.IsSavingMotion);
+            foreach (string button in new[] { "motion-btn", "live-record" })
+            {
+                _root.Q(button)?.SetEnabled(canRecord);
+                _root.Q(button)?.EnableInClassList("is-recording", motion);
+            }
+            _root.Q("motion-rate")?.SetEnabled(!motion);
 
             // Bar states.
             _root.Q("live-golive")?.EnableInClassList("is-live", live);

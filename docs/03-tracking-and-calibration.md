@@ -126,4 +126,4 @@ Advanced mode, Status tab. Both save points and values only, never video:
 - **Record still / Record moving:** 20 s of raw tracking points in `Documents/AvaTrack/Recordings`.
 - **Debug log:** raw points, what the avatar received, and events, in `Documents/AvaTrack/Logs`. Stops after 30 minutes.
 
-The stability suite replays both. They are test data, not motion capture exports.
+The stability suite replays both. They are test data. To export your motion for other apps, use [motion capture](05-outputs-and-thumbnail-studio.md#22-motion-capture).

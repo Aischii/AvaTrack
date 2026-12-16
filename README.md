@@ -29,8 +29,9 @@
   - **Spout2** to OBS with transparency, 720p to 4K.
   - **AvaTrack Camera**, a Windows 11 virtual webcam for Discord, Zoom, Meet, Teams and browsers. *New; not yet confirmed in a real call.*
   - **Transparent PNG**, 720p to 4K.
+  - **Motion capture**: record the avatar and save `.vrma` (VRM Animation) and `.bvh` (Blender and other 3D tools).
 
-Not built yet: the expression radial wheel, the desktop overlay, the photo studio mode, and motion capture recording and export. See [Project Status](#project-status).
+Not built yet: the expression radial wheel, the desktop overlay and the photo studio mode. See [Project Status](#project-status).
 
 ---
 
@@ -109,7 +110,7 @@ flowchart LR
 | [02 — UI/UX Design](docs/02-ui-ux-design.md) | Start menu, side panel, tabs, shortcuts, planned screens |
 | [03 — Tracking & Calibration](docs/03-tracking-and-calibration.md) | Sources, webcam pipeline, iPhone, VMC, Light mode, lip sync, calibration, smoothing |
 | [04 — VRChat VCC Exporter](docs/04-vrchat-vcc-exporter.md) | `.avatrack` format, export pipeline, PhysBone conversion |
-| [05 — Outputs & Thumbnail Studio](docs/05-outputs-and-thumbnail-studio.md) | Capture camera, Spout2, AvaTrack Camera, PNG, planned overlay and photo studio |
+| [05 — Outputs & Thumbnail Studio](docs/05-outputs-and-thumbnail-studio.md) | Capture camera, Spout2, AvaTrack Camera, PNG, motion capture, planned overlay and photo studio |
 | [06 — Tech Stack & References](docs/06-tech-stack-and-references.md) | Packages and licences, reference projects, risks |
 | [07 — Roadmap](docs/07-roadmap.md) | What is done, what is next, what still needs a hands-on test |
 | [08 — Collaborative Rooms](docs/08-collab-and-multi-user.md) | Planned multi-user collab: relay, protocol, rooms, deployment |
@@ -154,7 +155,7 @@ AvaTrack/
 | **M0 — Technical validation** | Done |
 | **M1 — Tracking pipeline** | Done |
 | **M2 — Avatars and face bus** | Done in tests. Exporting real VRChat avatars with the real SDK is still to be tried. |
-| **M3 — Studio, tracking kit and outputs** | Mostly done. Left: motion capture export, radial wheel, desktop overlay, photo studio. |
+| **M3 — Studio, tracking kit and outputs** | Mostly done. Left: radial wheel, desktop overlay, photo studio. |
 | **M4 — Hardening and release** | Not started |
 | **M5 — Collaborative rooms** | Planned ([design](docs/08-collab-and-multi-user.md)) |
 | **M6 — Video compositing collab** | Planned |

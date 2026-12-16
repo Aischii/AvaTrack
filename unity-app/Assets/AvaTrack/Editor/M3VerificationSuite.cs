@@ -41,10 +41,11 @@ namespace AvaTrack.Editor
             "toast-stack",
             "avatar-open-btn", "avatar-tier", "reset-view-btn", "wizard-btn", "face-strength",
             "tracking-source", "tracking-start-btn", "calibrate-btn", "motion-style", "responsiveness", "mirror-toggle",
+            "motion-btn", "motion-status", "motion-rate", "motion-folder-btn", "motion-hotkey-list",
             "spout-btn", "png-btn", "output-resolution", "output-background",
             "mode-simple-btn", "mode-advanced-btn", "theme-dark-btn", "theme-light-btn", "autohide-toggle", "shortcut-list",
             "bottom-bar",
-            "live-calibrate", "live-away", "live-photo", "live-golive", "live-hide",
+            "live-calibrate", "live-away", "live-photo", "live-record", "live-golive", "live-hide",
             "start-menu", "menu-folder-btn", "menu-avatar-btn", "menu-last-btn", "menu-last-hint",
             "menu-library", "menu-library-title", "menu-library-list", "menu-back-btn", "back-to-menu-btn",
             "record-still-btn", "record-moving-btn", "debug-log-toggle", "debug-log-status",
@@ -362,6 +363,33 @@ namespace AvaTrack.Editor
             Check(reloaded && (session.CameraController.Camera.transform.position - customPos).magnitude < 0.01f
                   && session.CameraController.IsCustom,
                 "saved view restored when the avatar is loaded again");
+
+            // ---- Motion capture ----
+            string mocapDir = Path.Combine(VerificationReportPaths.ReportDirectory, "m3-mocap");
+            if (Directory.Exists(mocapDir)) Directory.Delete(mocapDir, true);
+            bool refused = !session.StartMotionRecording() && !session.IsRecordingMotion;
+            controller.Refresh();
+            Check(refused && !root.Q("motion-btn").enabledSelf && root.Q<Label>("motion-status").text == "Start tracking first."
+                  && root.Q("motion-hotkey-list").childCount == 1,
+                "motion capture asks for tracking first and shows its hotkey");
+            var late = typeof(AvaTrackAvatarHost).GetMethod("LateUpdate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            session.Host.StartRecording();
+            for (int i = 0; i < 12; i++)
+            {
+                late.Invoke(session.Host, null);
+                Thread.Sleep(20);
+            }
+            controller.Refresh();
+            bool shown = root.Q("live-record").ClassListContains("is-recording") && root.Q<Button>("motion-btn").text == "Stop and save";
+            session.StopMotionRecording(mocapDir);
+            for (int i = 0; i < 500 && session.IsSavingMotion; i++)
+            {
+                session.UpdateMotionRecording();
+                Thread.Sleep(10);
+            }
+            Check(shown && !session.StatusIsError && File.Exists(session.LastMotionPath)
+                  && File.Exists(Path.ChangeExtension(session.LastMotionPath, ".bvh")) && Directory.GetFiles(mocapDir).Length == 2,
+                $"a recording is shown in the bar and saved as .vrma and .bvh ({session.StatusMessage})");
 
             session.ResetView();
             Check(!session.CameraController.IsCustom

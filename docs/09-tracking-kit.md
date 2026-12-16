@@ -1,6 +1,6 @@
 # 09 — AvaTrack Tracking Kit
 
-The goal is one tracking system instead of a source picker. The user presses **Start**. Every connected input feeds one router, which uses the best one that is sending. Phases 1–5 are built; phase 6 (motion capture export) is next. How to use it: [03](03-tracking-and-calibration.md). Roadmap: [07 §3.4](07-roadmap.md).
+The goal is one tracking system instead of a source picker. The user presses **Start**. Every connected input feeds one router, which uses the best one that is sending. All six phases are built. How to use it: [03](03-tracking-and-calibration.md). Roadmap: [07 §3.4](07-roadmap.md).
 
 ## Why a kit and not more trackers
 
@@ -50,7 +50,7 @@ Switching between the webcam and another face source cross-fades over 0.25 s. Lo
 | Vowels from the mic | VRCast | The mic picks A I U E O, the camera jaw sets the opening. *(done)* |
 | Auto re-zero | Own | A pose held for about 10 s slowly becomes the neutral. *(done)* |
 | Two-bone arm IK from the hand | VRCast | Arm proportions come from the calibration wizard. *(done)* |
-| Mocap export | XR Animator | Record the avatar's motion, export BVH and VRMA. *(phase 6, next)* |
+| Mocap export | XR Animator | Record the avatar's motion, export BVH and VRMA. *(done)* |
 
 ## Data and datasets
 
