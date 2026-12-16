@@ -86,7 +86,7 @@ Section headers in sentence case ("Tracking source"), not all caps. Help text is
 - **Tabs:** Setup · Body · Face · Output · Status. Only the selected `page-*` is displayed. Content is grouped into `.option-card` blocks, each with title, control and help text.
 - **Live bar** (`.bottom-bar`): round icon buttons only, centred in the space right of the panel. It fades with `is-idle`.
 - **Toasts:** top-right, 340 px. Info toasts replace each other; errors stay until dismissed.
-- **Overlays:** the calibration wizard (dimmed backdrop and centred card) and the start menu cover everything. The panel hides under `is-menu` and `is-zen`.
+- **Overlays:** the calibration wizard and expression capture (dimmed backdrop and centred card) and the start menu cover everything. The panel hides under `is-menu` and `is-zen`.
 
 ## Components
 
@@ -105,6 +105,10 @@ Section headers in sentence case ("Tracking source"), not all caps. Help text is
 | Wizard | `.wizard-*` | Source options, live frame with target figure, check chips (`.is-ok`), countdown banner. |
 | Slider | `.styled-slider` + `.slider-head` | Row of name (left) and value "85%" (right, muted bold) above a full-width 4 px rounded track with a 16 px accent knob. No number box. Added in code by `StudioUIController.StyleControls`. |
 | Switch | `.switch` + `.switch-knob` | Every Toggle: label left, 36×20 pill on the right, white knob; `:checked` turns it accent and moves the knob. No square checkboxes. |
+| Text or number field | `.unity-base-text-field__input` | Same fill, border and 8 px radius as dropdowns. |
+| Hotkey row | `.hotkey-row` + `.hotkey-key` | Name left, key box right. `.is-listening` while waiting for a key, `.is-on` while the expression is active. |
+| Level meter | `.mic-meter` + `.mic-meter-fill` | 6 px rounded bar, live colour. |
+| Warning text | `.diag-warning` | `--accent-warn`, hidden when there is nothing to warn about. |
 | Scrollbar | Unity scroller | 6 px rounded pill thumb, no track or arrows, `--scroll-thumb`. Applies to every ScrollView under `studio-root`. |
 
 Rules for every control:

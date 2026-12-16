@@ -1,100 +1,129 @@
-# 03 — Tracking, Calibration & Unified 52-ARKit Face Bus
+# 03 — Tracking & Calibration
 
-## 1. Tracking Source Modes
+How tracking works today. Design ideas and credits are in [09 — Tracking Kit](09-tracking-kit.md); how a face reaches an avatar is in [10 — Face Modes & Look](10-face-modes-and-look.md).
 
-AvaTrack supports three first-class tracking topologies via `ITrackingFusionRouter`:
+Every source ends up as the same two frames: `UnifiedFaceFrame` (52 ARKit values, head, eyes) and `UnifiedUpperBodyFrame` (spine to fingers).
 
-| Mode | Face & Eye Gaze | Upper Body & Hands | Audio Lip-Sync | Best For |
-| :--- | :--- | :--- | :--- | :--- |
-| **`WebcamOnly`** | MediaPipe Face Landmarker (52 ARKit blendshapes) | MediaPipe Pose + Hand Landmarkers | Optional `uLipSync` blend | Single-webcam setup, zero extra hardware |
-| **`IPhoneOnly`** | iFacialMocap UDP (`49983`) 52 ARKit + Head + Gaze | Head-driven neck/chest micro-sway + Gesture hotkeys | Optional `uLipSync` blend | High-precision facial mocap for bust-up streaming |
-| **`Hybrid`** | **iFacialMocap** (TrueDepth 52 ARKit + Gaze) | **Webcam MediaPipe** (Shoulders, Spine, Arms, Fingers) | Optional `uLipSync` blend | Maximum quality: iPhone face precision + webcam hand/body freedom |
+## 1. Sources
 
----
+Setup tab → **Tracking source**:
 
-## 2. Webcam Pipeline (`homuler/MediaPipeUnityPlugin`)
+| Choice | Face | Body and hands |
+| :--- | :--- | :--- |
+| **Auto** (default, `Hybrid` in code) | VMC, else iPhone, else webcam | VMC, else webcam, else follows the head and breathes |
+| **Webcam only** | Webcam | Webcam |
+| **iPhone only** | iPhone | Follows the head and breathes |
 
-- **Tasks Used**:
-  1. `FaceLandmarker` with `output_face_blendshapes = true` (outputs 52 ARKit-compatible scores `[0..1]`, plus facial transformation matrix for head rotation/position).
-  2. `PoseLandmarker` (`Lite` or `Full/Standard` model selectable; default `Full` on GPU, `Lite` fallback on CPU). Extracts shoulders, elbows, wrists, hips, and torso lean.
-  3. `HandLandmarker` (21 landmarks per hand -> mapped to 15 finger bone curl/spread angles per hand, avoiding unnatural twist via biomechanical clamp limits).
-- **Camera Preview Widget**:
-  - Toggleable `Show camera preview` (off by default to save privacy/GPU; renders lightweight wireframe face/shoulder skeleton overlay when disabled, matching the clean feedback style of *Avatar MoCap*).
-- **Distance-to-Camera Scaling**:
-  - User slider (`40 cm` – `150 cm`, default `80 cm`) scales Z-depth forward/backward reach so hand and head lean feel natural without clipping through the chest.
+- An iPhone frame counts as fresh for 0.15 s; VMC for 0.5 s.
+- A change between the webcam and another source cross-fades over 0.25 s. A change between iPhone and VMC does not fade yet.
+- When face and body both run, the face drives the head, and the neck takes about a third of the turn.
+- The Status tab shows which face source is in use.
 
----
+## 2. Webcam (MediaPipe)
 
-## 3. iFacialMocap UDP Protocol (`Port 49983`)
+- **Capture:** `NativeCamera` opens the webcam through Media Foundation and prefers MJPG, which USB 2.0 cameras need for 720p at 30 fps. If it can't open the camera or gets no frames within 3 s, Unity's `WebCamTexture` takes over. Sizes: 640 × 480, 1280 × 720 (default) and 1920 × 1080.
+- **Models:** Face Landmarker (478 points, 52 blendshapes, head matrix), Pose Landmarker and Hand Landmarker, all on the CPU. Pose uses the full model and drops to lite if it stays below 20 fps.
+- **Tracker mode** (Body tab):
 
-- **Connection Flow**:
-  1. Display AvaTrack PC's local LAN IPv4 address + port `49983` directly in the UI.
-  2. Send optional handshake wake packet (`iFacialMocap_sahuasouryya92108`) or listen passively on UDP `49983`.
-- **Packet Format Parsing**:
-  - Incoming ASCII/UTF-8 packets contain pipe-delimited (`|`) entries:
-    - Blendshapes: `browInnerUp-0.25|eyeBlinkLeft-0.98|...` or `key=value` / `key&value` depending on iOS app version (parser normalizes `-`, `&`, and `=` separators, clamping `0..100` -> `0f..1f` or `0f..1f` directly).
-    - Head & Eye transforms: `=head#rx,ry,rz,px,py,pz|rightEye#rx,ry,rz|leftEye#rx,ry,rz`.
-- **Coordinate Conversion**:
-  - Convert iOS right-handed Euler angles to Unity left-handed quaternion space, relative to the user's calibrated neutral head orientation.
+  | Mode | Tracking rate | Notes |
+  | :--- | :--- | :--- |
+  | Fluid | Every camera frame | Most CPU |
+  | Smooth (default) | Up to 30 per second | Looks for hands less often while none are visible |
+  | Eco | Up to 20 per second | Same hand saving |
+  | Light (OpenSeeFace) | Camera rate, as CPU allows | Face only, see §3 |
 
----
+- **Face clean-up** (`FaceKit`):
+  - Gaze comes partly from the iris position between the eye corners and lids.
+  - When the head turns far, the hidden eye copies the visible eye's blink.
+  - Eyes within 0.25 of each other blink together. Deliberate winks still pass.
+  - A one-frame head jump over 15° that the face points don't confirm is rejected.
+- **Hands:** fingers are solved from metric hand points. When fingertips leave the picture, the fingers relax and the wrist stays tracked. A hand in front of the face holds the last good face for up to 2 s. A lost hand is held 0.3 s, then eases to rest.
+- **Arms:** solved from the body points, or from the hand position when the elbow is hidden. The calibration wizard measures arm proportions.
 
-## 4. Hybrid Tracking Fusion Rules
+### Camera warnings
 
-When `TrackingSourceMode.Hybrid` is active:
-1. **Face Blendshapes & Eye Gaze**: 100% sourced from **iFacialMocap** (if packet age `< 150 ms`; otherwise gracefully falls back to MediaPipe face if webcam is running).
-2. **Head Rotation**: Sourced from **iFacialMocap** by default (crisper yaw/pitch/roll), anchored smoothly onto the **MediaPipe Spine/Chest** chain so the head rotates naturally with torso lean.
-3. **Torso, Arms, and Hands**: Sourced from **MediaPipe Pose + Hands**.
-4. **Lip-Sync Blend (Optional)**: If mic `uLipSync` is enabled, user can pick **Tracking Only**, **Mic Priority**, or **Additive Blend** (e.g., `max(trackerJawOpen, micJawOpen)`).
+The Setup tab warns when the camera:
+- looks like a virtual or infrared camera, judged by its name.
+- shows an almost black picture (covered lens) or a very dark one.
+- sends less than 60 % of the frame rate it promised.
 
----
+## 3. Light mode (OpenSeeFace)
 
-## 5. Guided Calibration Flows
+AvaTrack starts the bundled `facetracker.exe` on the chosen camera, reads its UDP packets on port 11573, and stops it with tracking. It gives the head, blinks, gaze, brows and mouth. There are no hands or arms, and the camera preview stays empty because OpenSeeFace owns the camera.
 
-### 5.1 Quick 1-Click Calibration (3 Seconds)
-- User looks comfortably at the camera/monitor with hands relaxed.
-- Captures:
-  - `NeutralHeadRotation` & `NeutralHeadPosition`
-  - `NeutralSpinePitch/Roll` & shoulder width baseline
-  - `NeutralFaceOffsets` (1-second average of resting eyelids, brows, and mouth)
+Starting takes about four seconds. The straight-ahead pose settles over the first 15 tracked frames.
 
-### 5.2 Full Facial Expression Range Calibration (10 Seconds, Webcam Mode)
-- Inspired by *Avatar MoCap*'s expression calibration:
-  1. **Step A (1s)**: Capture neutral relaxed face.
-  2. **Step B (10s)**: Guided prompt asks user to blink, open mouth wide, smile, frown, look left/right, and stick out tongue (if supported).
-  3. Records observed `[minObserved, maxObserved]` per blendshape and normalizes webcam output `[minObserved..maxObserved] -> [0..1]`, solving weak smile/blink detection across different webcams and lighting.
+## 4. iPhone (iFacialMocap)
 
----
+The Status tab shows this PC's address and port 49983. Enter it in iFacialMocap on a phone on the same Wi-Fi. `IFacialMocapParser` accepts the `-`, `&` and `=` separators that different app versions use, and converts iOS angles to Unity.
 
-## 6. Smoothing, Motion Styles & Away Mode
+## 5. VMC receive
 
-### 6.1 Adaptive One-Euro Filter
-Each joint rotation and blendshape passes through a **One-Euro Filter** (`OneEuroFilter.cs`), which stays rock-steady when still (low `minCutoff`) and responds instantly during fast motion (higher `beta`):
+Status tab → **Receive VMC** (on by default, port 39539, changeable). Works with the Auto source only.
 
-| Responsiveness Preset | `minCutoff` (Hz) | `beta` | `dCutoff` (Hz) | Feel |
-| :--- | :--- | :--- | :--- | :--- |
-| **`Realtime`** | `2.5` | `0.80` | `1.0` | Virtually zero lag, tracks micro-twitches |
-| **`Snappy`** (Default) | `1.5` | `0.45` | `1.0` | Crisp, expressive, low jitter |
-| **`Smooth`** | `0.8` | `0.15` | `1.0` | Broadcast-smooth, hides webcam noise |
-| **`Slow`** | `0.4` | `0.05` | `1.0` | Very gentle, cinematic drift |
+| Message | Used for |
+| :--- | :--- |
+| `/VMC/Ext/Blend/Val` and `/Apply` | ARKit names one to one; VRM presets (`A`, `Blink_L`, `Joy`, …) spread onto matching ARKit shapes |
+| `/VMC/Ext/Bone/Pos` | Head, neck, spine, chest, shoulders, upper and lower arms (rotation only) |
 
-### 6.2 Motion Style Presets
-- **`Normal`**: `1.0x` torso/head scale, balanced shoulder follow.
-- **`Dynamic`**: `1.25x` torso/head amplification for lively anime VTuber energy.
-- **`Flat`**: Dampens Z-depth forward/back translation (`0.25x`) to keep bust-up framing locked in OBS.
-- **`Custom`**: User-defined multipliers for head, torso lean, and Z-depth.
+Finger and hand bones, the root position and VMC *sending* are not supported yet.
 
-### 6.3 Away Mode (`Space`)
-- Pressing **Away Mode** smoothly lerps (`0.4s` ease-out) from live tracking to a gentle **Idle Breathing Pose** (hands resting down, subtle chest breath + auto-blink every `3–5s`) without stopping the camera/iPhone connection. Pressing again resumes live tracking seamlessly.
+## 6. Microphone lip sync
 
----
+On by default when a microphone exists (`LipSyncBlendMode.VowelBlend`):
+- uLipSync estimates A, I, U, E and O. They shape the mouth, and the camera's jaw value sets how far it opens.
+- Silence leaves the camera's mouth alone.
+- If the face is lost while you talk, the last face is held and the mic moves the mouth.
 
-## 7. Unified 52-ARKit Face Bus & 3-Tier Avatar Auto-Mapping
+The Face tab has the device, gain, noise gate and a level meter. It uses uLipSync's sample voice profile, not one trained on the user.
 
-Internally, AvaTrack normalizes **every** face tracker into `UnifiedFaceFrame` (the canonical **52 ARKit blendshapes**). When an avatar loads, `IAvatarAdapter` inspects its meshes/expression clips and automatically chooses the best tier:
+## 7. Calibration
 
-| Priority | Detected Avatar Standard | Detection Heuristic | Mapping Behavior |
+| Step | Where | What it stores |
+| :--- | :--- | :--- |
+| **Calibration wizard** | Setup step 3 | Source, arm proportions (hands beside the face), neutral face and pose |
+| **Quick calibrate** | `Ctrl+K`, and automatically when tracking starts | Neutral head, spine and face, averaged over 3 s |
+| **Re-center** | Body tab, `Ctrl+Shift+R` | Neutral head and spine, at once |
+| **Auto re-zero** | Body tab, off by default | Slowly moves the neutral head to a pose held for about 10 s |
+| **Expression capture** | Face tab | How far each of your face shapes goes |
+
+**Expression capture** asks for 11 poses: neutral, smile, sad, angry, surprised, A, I, U, E, O and eyes closed. Each has 2 s to get ready and 3 s to hold, about 55 s in all. The 90th percentile of each ARKit channel becomes its maximum, so your full smile reads 1.0. Channels that never pass 0.15 keep the full range. The result is saved per person and used with every avatar.
+
+## 8. Smoothing and motion
+
+**Responsiveness** sets a One Euro filter on every rotation and blendshape, steady when still and quick when moving:
+
+| Preset | `minCutoff` | `beta` | Feel |
 | :--- | :--- | :--- | :--- |
-| **Tier 1** | **Perfect Sync (52 ARKit)** | `>= 35` of the 52 ARKit blendshapes matched (case/underscore/CamelCase normalized, e.g. `eyeBlinkLeft`, `EyeBlinkLeft`, `eye_blink_left`). | Direct 1:1 mapping across all 52 channels + per-avatar min/max range sliders (`Eyelids`, `Gaze`, `Brows`, `Cheeks`, `Mouth Open`, `Mouth Lateral`). |
-| **Tier 2** | **VRCFT (Unified Expressions)** | Unified Expressions parameters/blendshapes detected (e.g., `EyeClosedLeft`, `JawOpen`, `MouthSmileLeft`, `CheekPuff`). | Built-in translation table converts the 52 ARKit channels -> VRCFT Unified Expressions weights/parameters. |
-| **Tier 3** | **VRM / VRChat Default** | Only standard VRM (`Blink_L`, `Blink_R`, `Joy`, `Angry`, `Sorrow`, `Fun`, `A/I/U/E/O`) or VRChat visemes (`vrc.v_aa`, `vrc.v_oh`, etc.) found. | Synthesizes VRM/VRChat expressions & 5-vowel visemes from ARKit channels (`jawOpen`+`mouthFunnel` -> `aa/oh`, `mouthSmile` -> `Joy`, `eyeBlink` -> `Blink_L/R`, etc.) + bone eye-look fallback. |
+| Realtime | 2.5 | 0.80 | Closest to you, most jitter |
+| Snappy (default) | 1.5 | 0.45 | Crisp |
+| Smooth | 0.8 | 0.15 | Calm |
+| Slow | 0.4 | 0.05 | Gentle |
+| Smoothest | 0.25 | 0.02 | Calmest, most delay |
+
+A small dead zone keeps the avatar still when you are: 0.3° for the head, 0.5° for the eyes, 1.5 mm for head position and 0.015 for blendshapes. Frames are interpolated between camera frames.
+
+**Motion style:**
+
+| Style | Torso | Forward and back |
+| :--- | :--- | :--- |
+| Normal | 1.0× | 1.0× |
+| Dynamic | 1.25× | 1.15× |
+| Flat | 0.85× | 0.25× |
+
+**Head movement** (Body tab, 50–200 %, default 120 %) scales head turns, tilts and nods.
+
+**Away mode** (`Space`) blends over 0.4 s to a breathing, blinking idle pose. Tracking keeps running.
+
+## 9. Face limits and strength
+
+- **Face strength** scales webcam expressions only.
+- **Limits for this avatar** cap eyelids, eye movement, brows, mouth open and smile/mouth sides. They are saved per avatar.
+
+## 10. Recordings and logs
+
+Advanced mode, Status tab. Both save points and values only, never video:
+- **Record still / Record moving:** 20 s of raw tracking points in `Documents/AvaTrack/Recordings`.
+- **Debug log:** raw points, what the avatar received, and events, in `Documents/AvaTrack/Logs`. Stops after 30 minutes.
+
+The stability suite replays both. They are test data, not motion capture exports.

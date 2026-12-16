@@ -1,6 +1,5 @@
 # UI Toolkit Layouts
 
-Place `.uxml` layout templates here during Milestone 3:
-- `MainStudio.uxml` — viewport shell, 3-step Setup Sidebar, bottom quick dock, Inspector drawer
-- `ExpressionWheel.uxml` — radial wheel & hand gesture override strip
-- `PhotoStudioBar.uxml` — Thumbnail / Photo Studio controls
+- `MainStudio.uxml`: the whole studio: start menu, side panel with steps and tabs, live bar and toasts.
+
+The calibration wizard, expression capture and camera preview are built in code (`UI/Studio`). Design rules: [DESIGN.md](../../../../../DESIGN.md).

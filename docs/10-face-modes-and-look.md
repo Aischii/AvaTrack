@@ -4,7 +4,7 @@ How the tracked face reaches an avatar, and how the studio lights toon shaders. 
 
 ## Face modes
 
-Tracking always produces the 52 ARKit values. The adapter then turns them into whatever the avatar was built for.
+Tracking always produces the 52 ARKit values, whichever input is used (webcam, OpenSeeFace, iPhone, VMC or microphone). The adapter then turns them into whatever the avatar was built for.
 
 | Mode | Avatar has | What AvaTrack writes | Detected by |
 |---|---|---|---|
@@ -13,6 +13,10 @@ Tracking always produces the 52 ARKit values. The adapter then turns them into w
 | **VRCFT** | A VRCFaceTracking setup: FX animator with `…v2/…` parameters, or Unified Expressions shapes | Parameters the way VRCFaceTracking would, otherwise UE blendshapes (`VrcftDriver`) | Any `v2/` animator parameter, ≥ 8 UE shape names, or UE-only marker shapes |
 
 **Auto** picks Perfect Sync, then VRCFT, then Standard. The Face tab can force a mode, saved per avatar in `faceMapping.modeOverride`. A mode the avatar can't do falls back to the detected one.
+
+VRCFT is tested with synthetic avatars only. It still needs a check on a real avatar built with Jerry's templates.
+
+**Expression hotkeys** sit on top of every mode: a key toggles one of the avatar's own expressions, stored per avatar in the profile's `hotkeys` list.
 
 ### VRCFT details
 

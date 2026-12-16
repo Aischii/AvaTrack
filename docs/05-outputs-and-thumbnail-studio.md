@@ -1,32 +1,46 @@
 # 05 — Outputs, Streaming & Thumbnail Studio
 
-## 1. Dual-Camera Alpha-Preserving Pipeline
+## 1. Capture camera
 
-Every streaming output in AvaTrack renders from a dedicated **Capture Camera** rather than the main application window:
+Every output comes from a separate capture camera (`CaptureRig`), not from the window:
 
-- **Layer Separation**:
-  - `Avatar` layer (+ `StudioProps` layer) -> visible to both **Capture Camera** and **Studio Viewport Camera**.
-  - `Gizmos` / `Guides` / `RuleOfThirds` / `CameraPreview` -> visible **only** to the **Studio Viewport Camera**.
-  - **UI Toolkit** (`UIDocument`) renders only to the screen overlay, never into the Capture `RenderTexture`.
-- **Clean Alpha Channel**:
-  - Capture Camera clears with `CameraClearFlags.SolidColor` and `Color(0, 0, 0, 0)`.
-  - Uses `RenderTextureFormat.ARGB32` (with sRGB read/write enabled) so semi-transparent hair strands, eye highlights, and toon outlines preserve clean alpha without dark edge halos.
+- It follows the viewport camera, so the view you set is the framing your viewers get.
+- It skips the UI, guide and start-menu layers.
+- It renders into an `ARGB32` texture with anti-aliasing at 720p, 1080p, 1440p or 4K.
+- It clears to transparent, or to green, blue, a solid colour or grey. Resolution and background are in the Output tab in Advanced mode.
 
 ---
 
-## 2. Streaming Output Modes
+## 2. Outputs
 
-| Output | Mechanism | Target Apps | Notes |
-| :--- | :--- | :--- | :--- |
-| **Spout2 (Primary OBS Output)** | `keijiro/KlakSpout` `SpoutSender` | OBS Studio (`obs-spout2-plugin`), Streamlabs, VSeeFace | Zero-copy GPU sharing at 60fps (`1080p` / `1440p` / `4K`), transparent alpha supported. **Requires Direct3D 11**. |
-| **Virtual Webcam** | `UnityCapture` (or MediaFoundation virtual cam) | Discord, Zoom, Google Meet, Browser calls | Exposes a standard selectable camera device (`AvaTrack Virtual Camera`). Composites over user's chosen background color/gradient if target app lacks alpha support. |
-| **Transparent Desktop Overlay** | Win32 `WS_EX_LAYERED` + `DwmExtendFrameIntoClientArea` + `WS_EX_TOPMOST` | Desktop / Window Capture | Makes the app background transparent on Windows desktop; `Alt + O` toggles `WS_EX_TRANSPARENT` click-through so mouse clicks pass through to games/apps behind the avatar. |
-| **Chroma-Key / Solid / Studio Backdrop** | Studio Viewport Camera clear color / skybox | OBS Window Capture / Virtual Cam | One-click presets: `Transparent`, `OBS Green (#00FF00)`, `OBS Blue (#0000FF)`, `Studio Soft Gray`, `Custom Hex`. |
-| **VMC / VRChat OSC (Optional)** | `uOSC` sender/receiver | XR Animator, VSeeFace, external OSC tools | Disabled by default in Simple Mode; available under Advanced -> Interop (`39539` VMC / `9000` OSC). |
+| Output | State | How it works |
+| :--- | :--- | :--- |
+| **Spout2 (OBS)** | Done | KlakSpout shares the texture on the GPU with transparency. Sender name "AvaTrack". Needs Direct3D 11 and the Spout2 plugin in OBS. |
+| **Transparent PNG** | Done | `Ctrl + P` renders off-screen at the output size and saves to `Pictures/AvaTrack/`. |
+| **AvaTrack Camera** | Built, not yet confirmed in an app | Windows 11 virtual webcam, see §2.1 |
+| **Transparent desktop overlay** | Planned | Borderless always-on-top window with `Alt + O` click-through |
+| **VMC / OSC sending** | Planned | AvaTrack receives VMC today ([03 §5](03-tracking-and-calibration.md#5-vmc-receive)) but doesn't send it |
+
+### 2.1 AvaTrack Camera
+
+A webcam for Discord, Zoom, Meet, Teams and browsers: 1280 × 720 at 30 fps.
+
+1. Output tab → **Install AvaTrack Camera**. One Windows admin prompt copies the DLL to `%ProgramData%\AvaTrack` and registers it.
+2. **Turn on**. The camera exists while AvaTrack runs, and the on/off choice is remembered.
+3. Pick "AvaTrack Camera" in the other app.
+
+- Video calls have no transparency. Pick a background in Advanced mode first.
+- After an AvaTrack update the card may show **Update AvaTrack Camera**. It asks for admin again and briefly stops Windows' camera services to replace the file.
+- **Uninstall** unregisters and removes the DLL.
+- Other output sizes are stretched to 16:9.
+
+If the camera doesn't start, the card shows Windows' error code. How the DLL works: [native/vcam](../native/vcam/README.md).
 
 ---
 
-## 3. Thumbnail / Photo Studio Mode
+## 3. Thumbnail / Photo Studio Mode — planned
+
+Not built yet. Available today: transparent PNG up to 4K, a saved view per avatar, and the lighting presets in the Look card ([10](10-face-modes-and-look.md#look)). The rest of this section is the design.
 
 Designed so creators can produce clean **YouTube/Twitch thumbnails** directly inside AvaTrack without opening Blender or Unity Editor:
 

@@ -35,7 +35,7 @@ Because the scene is genuinely 3D, guests can stand in a shared space, be lit co
 - **Avatar file transfer.** Avatars are never uploaded or redistributed (§5).
 - **Video compositing of captured windows.** Planned as Milestone 6 (§12).
 - **More than 4 participants**, or audience/viewer roles.
-- **VMC/OSC interop.** Stays the separate M3 Advanced-settings feature; not a collab transport (§13).
+- **VMC/OSC interop.** VMC receive is a local tracking input (built in M3); it is not a collab transport (§13).
 - Recording, moderation logs, accounts, or persistent rooms.
 
 ---
@@ -259,8 +259,8 @@ M5 is designed not to block this: the protocol is versioned, and the room/slot m
 | :--- | :--- |
 | **M1 tracking** | Provides `UnifiedFaceFrame` / `UnifiedUpperBodyFrame` verbatim; no changes needed. |
 | **M2 avatar layer** | `AvaTrackAvatarHost` and both adapters are reused per remote avatar. Need a multi-avatar owner above the host (§M5.3). |
-| **M3 UI** | Rooms are a new top-level mode; the 3-step Setup sidebar gains a "Collab" entry. |
-| **M3 VMC/OSC** | Stays independent; collab does not depend on it and does not replace it. |
+| **M3 UI** | Rooms are a new top-level mode; the side panel gains a "Collab" entry. |
+| **M3 VMC receive** | Already built as a tracking input. Stays independent; collab does not depend on it and does not replace it. |
 | **M4 hardening** | Collab must not degrade the single-user frame budget; perf pass is M5.6. |
 
 ---

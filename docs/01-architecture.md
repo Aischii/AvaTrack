@@ -5,9 +5,9 @@
 **AvaTrack** consolidates what previously required two separate desktop applications (*Avatar MoCap* for webcam/iPhone tracking + *VRC Avatar Viewer* for rendering, PhysBones, expressions, and Spout2 output) into **one standalone Unity 6 executable** for **Windows x64**.
 
 Core architectural principles:
-1. **Single-Process Simplicity**: Zero VMC/OSC loopback required for normal use. Tracking, calibration, avatar physics, expression UI, and streaming outputs share direct in-memory buffers.
+1. **Single-App Simplicity**: Normal use needs no second app and no VMC/OSC loopback. Tracking, calibration, physics, UI and outputs share memory in one process. Two parts run outside it by design: OpenSeeFace (a child process AvaTrack starts and stops, only in Light mode) and the virtual camera source (loaded by Windows' camera service).
 2. **VRChat Shader Fidelity First**: Run Unity 6 on the **Built-in Render Pipeline (BiRP)** with **Direct3D 11** default graphics API.
-3. **Strict UI/Output Isolation**: Streaming outputs (Spout2, Virtual Webcam, Thumbnail PNG) render from a dedicated alpha-preserving **Avatar Capture Camera** — UI panels, gizmos, and debug overlays never leak into OBS.
+3. **Strict UI/Output Isolation**: Outputs (Spout2, AvaTrack Camera, PNG) render from a dedicated alpha-preserving **Avatar Capture Camera** — UI panels, gizmos, and debug overlays never leak into OBS.
 4. **Zero-Allocation Hot Path**: Tracking consumers read latest thread-safe snapshots into pre-allocated structs/arrays on the main thread before `LateUpdate` physics and rendering.
 
 ---
@@ -26,81 +26,71 @@ Core architectural principles:
 
 ```mermaid
 flowchart TB
-    subgraph BgThreads ["Background / Native Threads"]
-        MP["MediaPipeUnityPlugin\n(Face Landmarker + Pose + Hands)"]
-        UDP["iFacialMocap UDP Listener\n(Port 49983)"]
-        AUDIO["uLipSync Audio Thread\n(Burst MFCC Analyzer)"]
+    subgraph Bg ["Background threads and processes"]
+        CAM["NativeCamera\n(Media Foundation)"]
+        MP["MediaPipe\n(face, pose, hands)"]
+        OSF["OpenSeeFace process\n(Light mode, UDP 11573)"]
+        UDP["iFacialMocap\n(UDP 49983)"]
+        VMC["VmcReceiver\n(UDP 39539)"]
+        AUDIO["uLipSync\n(microphone)"]
     end
 
-    subgraph SyncBuffer ["Lock-Free / Double-Buffered Exchange"]
-        MBUF["Latest MediaPipe Frame"]
-        IBUF["Latest iFacialMocap Frame"]
-        LBUF["Latest LipSync Viseme Weights"]
+    subgraph MainThread ["Unity main thread"]
+        ROUTER["TrackingFusionRouter\nsource choice, calibration, head range,\nlip sync, smoothing, away, interpolation"]
+        HOST["AvaTrackAvatarHost"]
+        ADAPTER["IAvatarAdapter\n(VRM or .avatrack)"]
+        PHYS["Spring bones"]
     end
 
-    subgraph MainThread ["Unity Main Thread (Frame Loop)"]
-        ROUTER["TrackingFusionRouter\n(Webcam / iPhone / Hybrid)"]
-        CAL["Calibration & One-Euro Filter\n+ MotionStyle + Away Mode"]
-        BUS["Unified 52-ARKit Face Bus\n+ UpperBody/Hand Solver"]
-        ADAPTER["IAvatarAdapter\n(VRM 0/1 or .avatrack Bundle)"]
-        PHYS["UniVRM Burst SpringBones\n& Hand Collider Touch"]
-        FX["FX Animator & Expression Overrides"]
-    end
+    CAP["Capture camera (no UI)"]
+    VIEW["Viewport camera + UI Toolkit"]
+    SPOUT["Spout2"]
+    PNG["PNG"]
+    SHM["Shared memory"]
+    FS["Windows camera service\nAvaTrackVirtualCamera.dll"]
 
-    subgraph RenderStage ["Dual-Camera Rendering"]
-        CAM_CAP["Capture Camera\n(Avatar Layer, Clear Alpha=0)"]
-        CAM_UI["Studio / Preview Camera\n(Avatar + Backdrop + UI Toolkit)"]
-    end
-
-    subgraph Sinks ["Output Sinks"]
-        SPOUT["Spout2 Sender (RenderTexture)"]
-        VCAM["Virtual Webcam (UnityCapture)"]
-        OVL["Win32 Transparent Overlay"]
-        PNG["Thumbnail PNG Writer (1080p/4K)"]
-    end
-
-    MP --> MBUF
-    UDP --> IBUF
-    AUDIO --> LBUF
-    MBUF & IBUF & LBUF --> ROUTER
-    ROUTER --> CAL --> BUS --> ADAPTER
-    ADAPTER --> PHYS --> FX
-    FX --> CAM_CAP & CAM_UI
-    CAM_CAP --> SPOUT & VCAM & PNG
-    CAM_UI --> OVL
+    CAM --> MP --> ROUTER
+    OSF --> ROUTER
+    UDP --> ROUTER
+    VMC --> ROUTER
+    AUDIO --> ROUTER
+    ROUTER --> HOST --> ADAPTER --> PHYS
+    PHYS --> CAP
+    PHYS --> VIEW
+    CAP --> SPOUT
+    CAP --> PNG
+    CAP --> SHM --> FS
 ```
 
 ---
 
 ## 4. Threading & Frame Execution Order
 
-1. **Native / Background Threads**:
-   - `MediaPipeUnityPlugin` executes GPU/CPU inference asynchronously and writes landmarks + 52 face blendshapes into a double-buffered `MediaPipeSnapshot`.
-   - `IFacialMocapUdpSource` parses incoming UTF-8 UDP datagrams on a dedicated `UdpClient` receive thread and writes into a swapped `IFacialMocapSnapshot`.
-   - Never touch `UnityEngine.Transform`, `Material`, or `SkinnedMeshRenderer` off the main thread.
-2. **Main Thread `Update()`**:
-   - `TrackingFusionRouter` reads the latest snapshots according to `TrackingSourceMode` (`WebcamOnly`, `IPhoneOnly`, `Hybrid`).
-   - Applies **Calibration offsets**, **Away Mode** state machine (if active, blends to idle breathing pose), **Motion Style** amplification, and **One-Euro Filter** smoothing.
-   - Outputs `UnifiedFaceFrame` (52 ARKit floats + head/gaze) and `UnifiedUpperBodyFrame` (spine/chest/neck/head/arms/hands).
-3. **Main Thread `LateUpdate()`** (order enforced via `[DefaultExecutionOrder]`):
-   - Apply upper-body & hand humanoid bone rotations (`AvatarRigApplier`).
-   - Apply `UnifiedFaceFrame` + per-avatar min/max range clamping + `uLipSync` blend via `IAvatarAdapter.ApplyFace(...)`.
-   - Apply FX expression overrides / hand gesture overrides.
-   - Step UniVRM Burst SpringBones (`Vrm10Runtime` / converted SpringBone job) *after* bone posing so hair/skirt/ear physics react accurately to head and hand motion.
-4. **Render Stage**:
-   - **Capture Camera** renders only the `Avatar` layer (plus optional Studio Prop layer) into a `RenderTexture` (`ARGB32` / `ARGBHalf`) with `Color(0, 0, 0, 0)` clear flags.
-   - **Preview / Studio Camera** displays the scene in the app window alongside the **UI Toolkit** (`UIDocument`) overlay.
+1. **Background threads** never touch Unity objects. Each source keeps its newest frame behind a lock, and the main thread copies it out:
+   - MediaPipe runs on the CPU and returns landmarks and blendshapes by callback.
+   - `IFacialMocapUdpSource`, `VmcReceiver` and `OpenSeeFaceSource` each have a UDP receive thread.
+   - uLipSync analyses the microphone through Unity's audio filter chain. Its output is muted.
+2. **Once per frame**, `TrackingFusionRouter.Tick` runs in this order:
+   1. Pick the face source, then the body source.
+   2. Feed a running expression capture or calibration, then re-center and auto re-zero.
+   3. Apply calibration and the head movement range, and split the head turn between neck and head.
+   4. Shape webcam faces (strength curve, eye-open correction) and cross-fade source changes.
+   5. Blend in the microphone, then the motion style.
+   6. Smooth, apply Away mode, and interpolate between camera frames.
+3. **The avatar host** applies the frame through the adapter before spring bones and rendering, so hair and ears react to the pose of the same frame.
+4. **Rendering**: the capture camera draws the avatar without UI or guides; the viewport camera draws it with the backdrop and UI. The virtual camera reads the capture texture back asynchronously at up to 30 fps.
 
 ---
 
 ## 5. Unity Assembly Definition (`.asmdef`) Boundaries
 
 ```text
-AvaTrack.Core        (No internal dependencies — interfaces, 52-ARKit enum, filters, DTOs)
-  ├── AvaTrack.Tracking   (MediaPipeUnityPlugin, iFacialMocap UDP, uLipSync, Fusion Router)
-  ├── AvaTrack.Avatars    (UniVRM 0.x/1.0 loader, .avatrack AssetBundle loader, Face Bus mappers)
-  ├── AvaTrack.Outputs    (KlakSpout, Virtual Webcam, Win32 Transparent Overlay, PNG Exporter)
-  └── AvaTrack.UI         (Depends on Core, Tracking, Avatars, Outputs — UI Toolkit controllers)
+AvaTrack.Core        (no internal dependencies: interfaces, 52 ARKit names, filters, profiles, archives)
+  ├── AvaTrack.Tracking   (MediaPipe, OpenSeeFace, iFacialMocap, VMC, uLipSync, calibration, fusion)
+  ├── AvaTrack.Avatars    (VRM and .avatrack adapters, VRCFT driver, spring bones)
+  ├── AvaTrack.Outputs    (capture camera, Spout2, virtual camera, PNG)
+  ├── AvaTrack.UI         (studio and start menu; depends on all of the above)
+  └── AvaTrack.Editor     (test suites, scene and player builder)
 ```
 
 Keeping `AvaTrack.Core` dependency-free allows pure C# unit testing of the 52-ARKit name tables, One-Euro Filter math, calibration offsets, and JSON profile serialization without loading native MediaPipe or Spout binaries.

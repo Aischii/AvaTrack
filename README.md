@@ -6,23 +6,55 @@
 
 ## Key Features
 
-- **Unified Avatar Support**
-  - **VRM 0.x & 1.0**: Direct runtime loading via `UniVRM` (`MToon` / `MToon10`).
-  - **VRChat Avatars (`.avatrack`)**: 1-click export from the companion **VCC Exporter SDK** (`com.avatrack.exporter`), preserving `lilToon`/`Poiyomi` shaders natively in Unity 6 BiRP, converting `VRCPhysBone` + colliders to UniVRM Burst SpringBones, and serializing Avatars 3.0 FX toggles/radial menus.
-- **Flexible Tracking Modes**
-  - **Webcam Only**: In-process `MediaPipeUnityPlugin` (Face Landmarker 52 blendshapes, Upper-Body Pose, and Hand Landmarks with GPU/CPU toggle).
-  - **iPhone Only**: Native UDP listener for **iFacialMocap** (port `49983`, 52 ARKit blendshapes + head/gaze).
-  - **Hybrid Mode**: Combines **iFacialMocap** (face & eye gaze) with **Webcam MediaPipe** (upper-body & hands) simultaneously.
-  - **Audio Lip-Sync**: Real-time microphone vowel tracking via `uLipSync` (Burst/Jobs) as a fallback or blend layer.
-- **Unified 52-ARKit Face Bus**
-  - Auto-detects **Perfect Sync (52 ARKit)**, **VRCFT (Unified Expressions)**, or **VRM/VRChat Default** on avatar load, with saved per-avatar min/max range sliders.
-- **Easy-First Studio UI (Unity UI Toolkit)**
-  - Clean single-viewport workspace with a collapsible **3-step Setup Sidebar** (`1. Load Avatar -> 2. Start Tracking & Calibrate -> 3. Output to OBS`), **Simple / Advanced** mode toggle, **Modern Dark Studio** + **Light** themes, **Expression Radial Wheel**, **Away Mode**, and a **Thumbnail / Photo Studio Mode**.
-- **Built-in Outputs (UI-Excluded)**
-  - **Spout2** 60fps transparent capture for OBS (`KlakSpout`, Direct3D 11).
-  - **Virtual Webcam** output for Discord, Zoom, and Google Meet.
-  - **Transparent Borderless Desktop Overlay** (with click-through hotkey) & **Chroma-Key** background.
-  - **Transparent PNG Thumbnail Export** (1080p / 1440p / 4K) with pose freeze and 3-point studio lighting.
+- **Avatars**
+  - **VRM 0.x and 1.0**, loaded at runtime with UniVRM.
+  - **VRChat avatars (`.avatrack`)**, exported from a VRChat project with the companion package `com.avatrack.exporter`. Keeps lilToon/Poiyomi shaders and FX toggles, and converts PhysBones to spring bones.
+  - **Three face modes**, detected per avatar and overridable: Standard, Perfect Sync (52 ARKit shapes) and VRCFT (Unified Expressions).
+- **Tracking**
+  - **Auto source**: VMC, iPhone and webcam run together, and AvaTrack switches to the best one that is sending. Webcam only and iPhone only can be forced.
+  - **Webcam**: face, upper body, arms, hands and fingers with MediaPipe; native 30 fps capture.
+  - **Light mode**: OpenSeeFace, face only, for the lowest CPU use.
+  - **iPhone**: iFacialMocap on UDP port 49983.
+  - **VMC receive**: face and upper body from other trackers on UDP port 39539.
+  - **Microphone lip sync**: the mic picks the vowel and the camera sets how far the mouth opens.
+- **Fitting it to you**
+  - Calibration wizard, one-click calibration, re-center and automatic re-zero.
+  - Expression capture that learns how far your own face moves.
+  - Head movement, face strength and per-avatar limit sliders.
+  - Global hotkeys for expressions and re-centering that work while another app is focused.
+- **Studio**
+  - The avatar fills the window; one side panel holds four setup steps and five tabs. Dark and light themes.
+  - Look presets with key, fill and rim lights, plus lilToon/MToon light limits and outline width.
+- **Outputs** (the interface is never captured)
+  - **Spout2** to OBS with transparency, 720p to 4K.
+  - **AvaTrack Camera**, a Windows 11 virtual webcam for Discord, Zoom, Meet, Teams and browsers. *New; not yet confirmed in a real call.*
+  - **Transparent PNG**, 720p to 4K.
+
+Not built yet: the expression radial wheel, the desktop overlay, the photo studio mode, and motion capture recording and export. See [Project Status](#project-status).
+
+---
+
+## Getting started (from source)
+
+Needs Windows x64 and Unity `6000.6.11f1`. The virtual camera needs Windows 11.
+
+```powershell
+./scripts/download-mediapipe-models.ps1   # MediaPipe face, pose and hand models
+```
+
+```powershell
+./scripts/fetch-openseeface.ps1           # optional, about 126 MB: the Light tracker mode
+```
+
+The MediaPipe Unity package (`com.github.homuler.mediapipe-0.16.3.tgz`) isn't in git either. Download it from the [MediaPipeUnityPlugin releases](https://github.com/homuler/MediaPipeUnityPlugin/releases) into `unity-app/Packages/Local/`.
+
+Then build the player:
+
+```powershell
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M3StudioSceneBuilder.BuildPlayer
+```
+
+The app lands in `unity-app/Builds/AvaTrack/AvaTrack.exe`. In the app: load an avatar, start the camera, run the calibration, then **Go live** and add a Spout2 source named "AvaTrack" in OBS.
 
 ---
 
@@ -30,38 +62,41 @@
 
 ```mermaid
 flowchart LR
-    subgraph Inputs ["Tracking Sources (Background / Native)"]
-        MP["Webcam MediaPipe\n(Face + Pose + Hands)"]
-        IFM["iFacialMocap UDP :49983\n(52 ARKit + Head + Gaze)"]
-        MIC["Microphone\n(uLipSync Burst)"]
+    subgraph Inputs ["Tracking inputs"]
+        MP["Webcam: MediaPipe\n(face + body + hands)"]
+        OSF["Webcam: OpenSeeFace\n(Light mode, face only)"]
+        IFM["iPhone: iFacialMocap\nUDP 49983"]
+        VMC["VMC senders\nUDP 39539"]
+        MIC["Microphone\n(uLipSync)"]
     end
 
-    subgraph Core ["AvaTrack Core (Main Thread Lock-Free Fusion)"]
-        FUSION["Tracking Fusion Router\n(Webcam / iPhone / Hybrid)"]
-        CAL["Calibration + One-Euro Filter\n+ Motion Style"]
-        BUS["Unified 52-ARKit Face Bus\n& Humanoid Upper-Body Solver"]
+    subgraph Core ["AvaTrack core"]
+        FUSION["TrackingFusionRouter\n(Auto / Webcam / iPhone)"]
+        CAL["Calibration, expression range,\nsmoothing, motion style, away"]
+        BUS["52 ARKit face values\n+ upper-body pose"]
     end
 
-    subgraph Avatars ["Avatar Runtime (Unity 6 BiRP)"]
-        VRM["VRM 0.x / 1.0 Adapter\n(UniVRM)"]
-        VRC["VRChat .avatrack Adapter\n(AssetBundle + Burst SpringBones + FX)"]
+    subgraph Avatars ["Avatar runtime"]
+        VRM["VRM 0.x / 1.0"]
+        VRC[".avatrack (VRChat)"]
     end
 
-    subgraph Outputs ["Dual-Camera Alpha Outputs (UI Excluded)"]
-        SPOUT["Spout2 60fps (OBS)"]
-        VCAM["Virtual Webcam"]
-        OVL["Desktop Overlay / Chroma-Key"]
-        THUMB["Thumbnail Studio PNG (1080p/4K)"]
-    end
+    CAP["Capture camera\n(no UI)"]
+    SPOUT["Spout2 (OBS)"]
+    VCAM["AvaTrack Camera"]
+    PNG["Transparent PNG"]
 
     MP --> FUSION
+    OSF --> FUSION
     IFM --> FUSION
+    VMC --> FUSION
     MIC --> FUSION
     FUSION --> CAL --> BUS
-    BUS --> VRM
-    BUS --> VRC
-    VRM --> SPOUT & VCAM & OVL & THUMB
-    VRC --> SPOUT & VCAM & OVL & THUMB
+    BUS --> VRM --> CAP
+    BUS --> VRC --> CAP
+    CAP --> SPOUT
+    CAP --> VCAM
+    CAP --> PNG
 ```
 
 ---
@@ -70,14 +105,17 @@ flowchart LR
 
 | Document | Focus |
 | :--- | :--- |
-| [01 — System Architecture](docs/01-architecture.md) | Unity 6 BiRP rationale, dual-camera capture isolation, threading model, and `.asmdef` boundaries |
-| [02 — UI/UX Design](docs/02-ui-ux-design.md) | Single-viewport wireframes, 3-step onboarding, Simple/Advanced mode, Radial Wheel, and UXML/USS theme tokens |
-| [03 — Tracking & Calibration](docs/03-tracking-and-calibration.md) | MediaPipeUnityPlugin, iFacialMocap UDP, Hybrid fusion, uLipSync, One-Euro Filter, Away Mode, and 52-ARKit Face Bus |
-| [04 — VRChat VCC Exporter](docs/04-vrchat-vcc-exporter.md) | `.avatrack` archive format, `com.avatrack.exporter`, `VRCPhysBone` -> Burst SpringBone conversion, and FX menu export |
-| [05 — Outputs & Thumbnail Studio](docs/05-outputs-and-thumbnail-studio.md) | Alpha-preserving dual-camera pipeline, Spout2 (DX11), Virtual Webcam, Desktop Overlay, and 4K PNG Photo Studio |
-| [06 — Tech Stack & References](docs/06-tech-stack-and-references.md) | Zero-paid-dependency package manifest, GitHub reference comparison, and Risk Register |
-| [07 — Roadmap](docs/07-roadmap.md) | Phased delivery milestones (M0 Spike -> M4 Release Polish) with explicit exit criteria |
-| [08 — Collaborative Rooms](docs/08-collab-and-multi-user.md) | Multi-user shared-3D collab design: relay, wire protocol, rooms/slots, stage & camera, deployment |
+| [01 — System Architecture](docs/01-architecture.md) | Unity 6 and Built-in pipeline rationale, data flow, threading, assemblies |
+| [02 — UI/UX Design](docs/02-ui-ux-design.md) | Start menu, side panel, tabs, shortcuts, planned screens |
+| [03 — Tracking & Calibration](docs/03-tracking-and-calibration.md) | Sources, webcam pipeline, iPhone, VMC, Light mode, lip sync, calibration, smoothing |
+| [04 — VRChat VCC Exporter](docs/04-vrchat-vcc-exporter.md) | `.avatrack` format, export pipeline, PhysBone conversion |
+| [05 — Outputs & Thumbnail Studio](docs/05-outputs-and-thumbnail-studio.md) | Capture camera, Spout2, AvaTrack Camera, PNG, planned overlay and photo studio |
+| [06 — Tech Stack & References](docs/06-tech-stack-and-references.md) | Packages and licences, reference projects, risks |
+| [07 — Roadmap](docs/07-roadmap.md) | What is done, what is next, what still needs a hands-on test |
+| [08 — Collaborative Rooms](docs/08-collab-and-multi-user.md) | Planned multi-user collab: relay, protocol, rooms, deployment |
+| [09 — Tracking Kit](docs/09-tracking-kit.md) | How the inputs combine, solving tricks, credits |
+| [10 — Face Modes & Look](docs/10-face-modes-and-look.md) | Standard, Perfect Sync and VRCFT; studio lighting |
+| [DESIGN.md](DESIGN.md) | Visual design system for the studio UI |
 
 ---
 
@@ -85,25 +123,26 @@ flowchart LR
 
 ```text
 AvaTrack/
-├── README.md
-├── .gitignore
-├── docs/                                   # Design & architecture documentation
-├── schemas/                                # Draft 2020-12 JSON schemas (.avatrack & profiles)
+├── README.md, DESIGN.md, LICENSE
+├── docs/                          # Design and architecture documentation
+├── schemas/                       # JSON schemas (.avatrack manifest, avatar profile)
 ├── scripts/
-│   ├── download-mediapipe-models.ps1       # Fetches the official .task models
-│   └── run-unity-verify.ps1                # Runs an Editor verification suite in batch mode
-├── unity-app/                              # Unity 6 (BiRP, Windows x64, DX11) host project
-│   ├── artifacts/verification/             # Suite reports (gitignored)
+│   ├── download-mediapipe-models.ps1
+│   ├── fetch-openseeface.ps1
+│   └── run-unity-verify.ps1       # Runs a test suite or build in batch mode
+├── native/
+│   ├── camera/                    # Media Foundation webcam capture DLL
+│   └── vcam/                      # AvaTrack Camera, the virtual webcam DLL
+├── unity-app/                     # Unity 6 host project (Built-in pipeline, DX11)
+│   ├── ThirdParty/                # OpenSeeFace download (not in git)
 │   └── Assets/AvaTrack/
-│       ├── Core/                           # Pure contracts, 52-ARKit bus, One-Euro filter, profile DTOs
-│       │   └── Avatars/                    # Face-tier detection, range mapping, ARKit→VRM, .avatrack IO
-│       ├── Tracking/                       # MediaPipe, iFacialMocap, uLipSync & fusion runtime (M1)
-│       ├── Avatars/                        # VRM loader/adapter (M2); .avatrack bundle adapter (pending)
-│       ├── Outputs/                        # KlakSpout, VirtualCam, Overlay, Thumbnail capture (M3)
-│       ├── UI/                             # UI Toolkit UXML layouts & USS Dark/Light stylesheets (M3)
-│       └── Editor/                         # M0/M1/M2 verification suites
-└── vcc-exporter/                           # Unity 2022.3 VCC/VPM package (com.avatrack.exporter)
-    └── Packages/com.avatrack.exporter/
+│       ├── Core/                  # Contracts, face bus, filters, profiles, .avatrack IO
+│       ├── Tracking/              # MediaPipe, OpenSeeFace, iFacialMocap, Vmc, Audio, Calibration, Fusion
+│       ├── Avatars/               # VRM and .avatrack adapters, VRCFT driver, spring bones
+│       ├── Outputs/               # Capture camera, Spout2, virtual camera, PNG
+│       ├── UI/                    # Start menu, studio, layouts, styles, icons
+│       └── Editor/                # Test suites and the scene/player builder
+└── vcc-exporter/                  # Unity 2022.3 package com.avatrack.exporter
 ```
 
 ---
@@ -112,22 +151,24 @@ AvaTrack/
 
 | Milestone | State |
 | :--- | :--- |
-| **M0 — Technical Validation Spike** | ✅ Complete & verified (DX11 transparent Spout2 + `lilToon` bundle in Unity 6 BiRP) |
-| **M1 — Tracking Pipeline & Hybrid Fusion** | ✅ Complete & verified (MediaPipe native inference, iFacialMocap UDP, fusion router, uLipSync) |
-| **M2 — Avatar Loaders & Face Bus** | ✅ VRM path **and** `.avatrack` runtime path complete & verified; VCC exporter blocked on the VRCHAT SDK |
-| **M3 — Studio UI & Outputs** | ⬜ Not started |
-| **M4 — Hardening & Release** | ⬜ Not started |
-| **M5 — Collaborative Rooms** | 📋 Planned ([design](docs/08-collab-and-multi-user.md)) |
-| **M6 — Video Compositing Collab** | 📋 Planned, not built |
+| **M0 — Technical validation** | Done |
+| **M1 — Tracking pipeline** | Done |
+| **M2 — Avatars and face bus** | Done in tests. Exporting real VRChat avatars with the real SDK is still to be tried. |
+| **M3 — Studio, tracking kit and outputs** | Mostly done. Left: motion capture export, radial wheel, desktop overlay, photo studio. |
+| **M4 — Hardening and release** | Not started |
+| **M5 — Collaborative rooms** | Planned ([design](docs/08-collab-and-multi-user.md)) |
+| **M6 — Video compositing collab** | Planned |
 
-Every completed milestone is backed by an automated suite. Run them with:
+Several newer features pass their automated tests but haven't been tried on real hardware or in real apps. The [roadmap](docs/07-roadmap.md#next-steps) lists them with the next steps.
+
+Run a suite with:
 
 ```powershell
-./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2VerificationSuite.RunAll
-./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M2BundleVerificationSuite.RunAll
+./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.M3VerificationSuite.RunAll
 ```
 
-Reports land in `unity-app/artifacts/verification/`. See [docs/07-roadmap.md](docs/07-roadmap.md) for the full breakdown.
+The other suites are in the [roadmap](docs/07-roadmap.md#how-to-run-the-verification-suites). Reports land in `unity-app/artifacts/verification/`.
 
-The **VCC Exporter plugin** is scaffolded but not yet implemented: `vcc-exporter/` currently has no VRChat SDK dependency, so the `VRCAvatarDescriptor`/`VRCPhysBone`-facing Editor Window cannot compile until that dependency is added (see the M2 blocker in the roadmap).
+## Licence
 
+AvaTrack is [MIT](LICENSE). Bundled and referenced projects keep their own licences; see [docs/06](docs/06-tech-stack-and-references.md) and [docs/09](docs/09-tracking-kit.md#credits-and-licences).

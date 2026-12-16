@@ -1,6 +1,6 @@
 # 09 — AvaTrack Tracking Kit
 
-The goal is one tracking system instead of a source picker. The user presses **Start**. Every connected input feeds one solver, and each body part uses the best signal it has right now. Roadmap: [07 §3.4](07-roadmap.md).
+The goal is one tracking system instead of a source picker. The user presses **Start**. Every connected input feeds one router, which uses the best one that is sending. Phases 1–5 are built; phase 6 (motion capture export) is next. How to use it: [03](03-tracking-and-calibration.md). Roadmap: [07 §3.4](07-roadmap.md).
 
 ## Why a kit and not more trackers
 
@@ -17,25 +17,23 @@ Their quality differences come from **solving**: how landmarks become bones and 
 | MediaPipe Face Landmarker | 478 points, 52 blendshapes, head matrix | Full face from a webcam | Weak eyes and brows; breaks when a hand covers the face |
 | MediaPipe Pose + Hands | 33 body points, 2 × 21 hand points | Arms, hands, fingers | Fingers guessed at the frame edge; depth is rough |
 | iPhone ARKit (iFacialMocap) | 52 blendshapes, head, eyes | Best face | Needs a phone and Wi-Fi |
-| OpenSeeFace *(phase 5)* | 66 points, gaze, blink | Very light CPU; separate gaze model | Face only |
-| VMC protocol *(phase 4)* | Bones and blendshapes | Any device: full-body trackers, other apps | Quality depends on the sender |
+| OpenSeeFace (Light mode) | 68 points, gaze, blink, head | Very light CPU | Face only; owns the camera, so it replaces MediaPipe instead of joining it |
+| VMC protocol | Blendshapes, head, spine, arms | Any device or app that sends VMC | Quality depends on the sender; no fingers yet |
 
 ## Fusion
 
-Every input publishes **per-channel samples**:
-- Channels: head, eyes/gaze, blink, mouth, brows, cheeks, torso, left arm, right arm, left hand, right hand.
-- Each sample carries a confidence (0–1) and a timestamp.
+**Built:** a fixed priority per part, in the Auto source.
 
-Each frame, for each channel:
-1. Drop samples older than 0.3 s.
-2. Score = confidence × source prior. Default priors:
-   - Face channels: iPhone > MediaPipe > OpenSeeFace.
-   - Gaze: OpenSeeFace > MediaPipe.
-   - Body and hands: VMC trackers > MediaPipe.
-3. Pick the best scorer. When the winner changes, cross-fade over 0.25 s so there is no pop.
-4. If nothing is fresh, hold the last value, then ease to rest (existing `TrackStabilizer` behaviour).
+| Part | First | Then | Last |
+|---|---|---|---|
+| Face and head | VMC | iPhone | Webcam (MediaPipe, or OpenSeeFace in Light mode) |
+| Body and arms | VMC | Webcam | Follow the head and breathe |
+| Hands | Webcam, unless VMC drives the body | | Relaxed |
+| Mouth | Microphone picks the vowel, the face source sets the opening | Face source | Microphone alone when the face is lost |
 
-Advanced settings can force a source per channel. Simple mode shows only "Start".
+Switching between the webcam and another face source cross-fades over 0.25 s. Lost hands and arms are held briefly and then eased to rest (`TrackStabilizer`).
+
+**Later idea, not built:** score every channel (gaze, blink, mouth, each arm) by confidence and source, so one face could mix iPhone eyes with VMC brows. It needs cases where the fixed order picks wrong.
 
 ## Solving tricks
 
@@ -45,18 +43,20 @@ Advanced settings can force a source per channel. Simple mode shows only "Start"
 | Fingertip gating | VRCast | Fingertips at the frame edge give relaxed fingers; the wrist stays tracked. *(done)* |
 | Hand-over-face hold | VRCast | A hand inside the face box freezes the face for up to 2 s. *(done)* |
 | Tracker modes | VRCast | Fluid / Smooth / Eco inference caps; hand search only every third frame while no hand is visible. *(done)* |
-| Blink stabilizer | Kalidokit | Past a head-yaw threshold, the far eye copies the near eye. Optional no-wink. |
-| Eyeball-centre gaze | OpenVtuber | Estimate each eyeball centre from face geometry, then derive gaze from the iris-to-centre vector. Steadier than the look-blendshapes. |
-| PnP head cross-check | OpenVtuber | Fit stable landmarks (eye corners, nose, mouth corners, chin) to a 3D face model with solvePnP. Blend with MediaPipe's matrix, weighted by agreement. |
-| Per-user expression training | OpenSeeFace | Record neutral plus expressions while moving the head, then learn thresholds. |
-| Two-bone arm IK from the hand | VRCast | Already in AvaTrack; arm proportions come from the calibration wizard. |
-| Mocap export | XR Animator | Record channels, export BVH and VRMA. |
+| Blink stabilizer | Kalidokit | When one eye looks much narrower than the other, it copies the near eye's blink. Eyes within 0.25 of each other blink together. *(done)* |
+| Iris gaze | OpenVtuber | Gaze from the iris position against the eye corners and lids, mixed 60/40 with MediaPipe's look values. *(done)* |
+| Head cross-check | OpenVtuber | A head rotation built from face points rejects one-frame jumps over 15° that the points don't confirm. Lighter than a full PnP fit. *(done)* |
+| Per-user expression range | OpenSeeFace | 11 guided poses; each ARKit channel's peak becomes its maximum. Ranges only, no trained classifier. *(done)* |
+| Vowels from the mic | VRCast | The mic picks A I U E O, the camera jaw sets the opening. *(done)* |
+| Auto re-zero | Own | A pose held for about 10 s slowly becomes the neutral. *(done)* |
+| Two-bone arm IK from the hand | VRCast | Arm proportions come from the calibration wizard. *(done)* |
+| Mocap export | XR Animator | Record the avatar's motion, export BVH and VRMA. *(phase 6, next)* |
 
 ## Data and datasets
 
 We use pretrained MediaPipe models and record the user's own calibration data. The kit does not train models yet.
 
-If phase 2 shows a channel that tuning can't fix, candidate public datasets are:
+If a channel can't be fixed by tuning, candidate public datasets are:
 - MPIIGaze and UnityEyes for gaze (as OpenSeeFace used).
 - FreiHAND and InterHand2.6M for hands.
 
@@ -67,10 +67,10 @@ Each needs its licence checked before use. Our own debug logs (`.avtrec`) and re
 | Project | Licence | What we took |
 |---|---|---|
 | [VRCast](https://github.com/coffin299/VRCast) | Apache-2.0 | Feature ideas (gating, face hold, modes, VMC, virtual camera) |
-| [OpenSeeFace](https://github.com/emilianavt/OpenSeeFace) | BSD-2-Clause | Ideas now. The binary is planned for bundling in phase 5, with its licence files. |
+| [OpenSeeFace](https://github.com/emilianavt/OpenSeeFace) | BSD-2-Clause | Expression-range idea, and the unmodified `facetracker.exe` with its models, bundled with the licence files. AvaTrack's packet reader is its own code. |
 | [Kalidokit](https://github.com/yeemachine/kalidokit) | MIT | Blink stabilizer idea |
 | [SysMocap](https://github.com/xianfei/SysMocap) | MPL-2.0 | Skeleton auto-detection idea |
 | [XR Animator](https://github.com/ButzYung/SystemAnimatorOnline) | CC BY-NC-SA 4.0 | Ideas only (mocap export). No code: the licence is non-commercial. |
-| [OpenVtuber](https://github.com/1996scarlet/OpenVtuber) | GPL-3.0 | Ideas only (PnP head pose, eyeball-centre gaze). No code: the licence is copyleft. |
+| [OpenVtuber](https://github.com/1996scarlet/OpenVtuber) | GPL-3.0 | Ideas only (head pose check, iris gaze). No code: the licence is copyleft. |
 
 AvaTrack's own code is MIT. Techniques are re-implemented from public descriptions, not copied.
