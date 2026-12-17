@@ -116,6 +116,7 @@ flowchart LR
 | [08 — Collaborative Rooms](docs/08-collab-and-multi-user.md) | Planned multi-user collab: relay, protocol, rooms, deployment |
 | [09 — Tracking Kit](docs/09-tracking-kit.md) | How the inputs combine, solving tricks, credits |
 | [10 — Face Modes & Look](docs/10-face-modes-and-look.md) | Standard, Perfect Sync and VRCFT; studio lighting |
+| [11 — UI Redesign Plan](docs/11-ui-redesign.md) | Agreed plan and mockup for the new settings window, bar and setup |
 | [DESIGN.md](DESIGN.md) | Visual design system for the studio UI |
 
 ---
