@@ -37,7 +37,7 @@ namespace AvaTrack.Editor
             "checklist", "step-avatar", "step-avatar-btn", "step-tracking", "step-tracking-btn",
             "step-calibration", "step-calibration-btn", "step-output", "step-output-btn",
             "tab-setup", "tab-body", "tab-face", "tab-output", "tab-status",
-            "page-setup", "page-body", "page-face", "page-output", "page-status", "status-detail",
+            "page-setup", "page-body", "page-face", "page-output", "page-status", "status-detail", "perf-status",
             "toast-stack",
             "avatar-open-btn", "avatar-tier", "reset-view-btn", "wizard-btn", "face-strength",
             "tracking-source", "tracking-start-btn", "calibrate-btn", "motion-style", "responsiveness", "mirror-toggle",

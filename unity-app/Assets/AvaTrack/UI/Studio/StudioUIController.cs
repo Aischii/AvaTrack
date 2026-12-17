@@ -85,6 +85,8 @@ namespace AvaTrack.UI.Studio
         /// <summary>Thumbnail / Photo Studio Mode overlay (Photo icon).</summary>
         public PhotoStudioOverlay PhotoStudio { get; private set; }
 
+        public StudioPerformanceMonitor Performance { get; } = new StudioPerformanceMonitor();
+
         public bool IsZen => _root != null && _root.ClassListContains("is-zen");
         public bool IsIdle => _root != null && _root.ClassListContains("is-idle");
         public bool AutoHide { get; private set; } = true;
@@ -105,6 +107,7 @@ namespace AvaTrack.UI.Studio
         {
             Unsubscribe();
             Preview?.Close();
+            Performance.Dispose();
         }
 
         /// <summary>Wires every control. Public so tests can bind a cloned tree without a running panel.</summary>
@@ -316,6 +319,7 @@ namespace AvaTrack.UI.Studio
             }
             Wizard?.Tick(Time.unscaledDeltaTime);
             CaptureView?.Tick();
+            Performance.Sample(Time.unscaledDeltaTime);
             UpdateIdle(Time.realtimeSinceStartup, Input.mousePosition != _lastMouse || Input.anyKey);
             _lastMouse = Input.mousePosition;
 
@@ -995,6 +999,7 @@ namespace AvaTrack.UI.Studio
             SetText("panel-away-btn", _session.AwayMode ? "Back from away" : "Away mode");
             _root.Q("panel-away-btn")?.EnableInClassList("is-live", _session.AwayMode);
             SetText("status-detail", BuildStatusText(tracking));
+            SetText("perf-status", Performance.FormatSummary());
             RefreshLimits();
             RefreshSliderValues();
             RefreshFaceExtras();

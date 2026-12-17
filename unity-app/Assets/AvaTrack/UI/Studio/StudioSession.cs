@@ -275,9 +275,9 @@ namespace AvaTrack.UI.Studio
             }
             catch (Exception ex)
             {
-                // docs/07 M4 asks for an error toast on corrupt files; the status line carries it until then.
-                SetStatus($"Could not load {Path.GetFileName(path)}: {ex.Message}", true);
-                Debug.LogException(ex);
+                string message = FormatAvatarLoadError(path, ex, HasAvatar);
+                SetStatus(message, true);
+                Debug.LogWarning($"[StudioSession] Failed to load '{path}': {ex.Message}");
                 return false;
             }
             finally
@@ -285,6 +285,30 @@ namespace AvaTrack.UI.Studio
                 IsLoading = false;
                 Changed?.Invoke();
             }
+        }
+
+        private static string FormatAvatarLoadError(string path, Exception ex, bool keptPrevious)
+        {
+            string file = Path.GetFileName(path);
+            string reason;
+            if (ex is AvaTrackArchiveException)
+            {
+                reason = $"\"{file}\" is damaged or not a valid .avatrack bundle";
+            }
+            else if (ex is NotSupportedException)
+            {
+                reason = $"\"{file}\" is not supported — pick a .vrm or .avatrack file";
+            }
+            else if (ex is FileNotFoundException || ex is IOException)
+            {
+                reason = $"Could not read \"{file}\" ({ex.Message})";
+            }
+            else
+            {
+                reason = $"\"{file}\" failed to load ({ex.Message})";
+            }
+
+            return keptPrevious ? $"{reason}. Your previous avatar is still loaded." : $"{reason}.";
         }
 
         /// <summary>Auto-frames the avatar and forgets any saved custom view (double-click / Reset view).</summary>
@@ -431,12 +455,54 @@ namespace AvaTrack.UI.Studio
             Changed?.Invoke();
         }
 
+        private bool _iphoneEverReceived;
+        private bool _iphoneDisconnected;
+        private double _iphoneLastSeen = -999;
+
+        public bool IsIPhoneDisconnected => _iphoneDisconnected;
+
+        /// <summary>
+        /// Tracks iFacialMocap Wi-Fi dropouts and reconnects, raising clear status toasts on state transitions.
+        /// </summary>
+        public void TickIPhoneWatchdog(double nowSeconds, bool iphoneReceiving)
+        {
+            if (iphoneReceiving)
+            {
+                _iphoneEverReceived = true;
+                _iphoneLastSeen = nowSeconds;
+                if (_iphoneDisconnected)
+                {
+                    _iphoneDisconnected = false;
+                    SetStatus("iPhone reconnected", false);
+                    Changed?.Invoke();
+                }
+                return;
+            }
+
+            if (_iphoneEverReceived && !_iphoneDisconnected && (nowSeconds - _iphoneLastSeen) > 2.5)
+            {
+                _iphoneDisconnected = true;
+                SetStatus(TrackingMode == TrackingSourceMode.IPhoneOnly
+                    ? "iPhone connection lost — waiting for iFacialMocap…"
+                    : "iPhone connection lost — using webcam", true);
+                Changed?.Invoke();
+            }
+        }
+
+        private void ResetIPhoneWatchdog()
+        {
+            _iphoneEverReceived = false;
+            _iphoneDisconnected = false;
+            _iphoneLastSeen = -999;
+        }
+
         public void StopTracking() => StopTracking(notify: true);
 
         private void StopTracking(bool notify)
         {
             if (_router != null) LogEvent("tracking stop");
             _router = null;
+            ResetIPhoneWatchdog();
             CancelExpressionCapture();
             StopMic();
             _vmc?.Dispose();
@@ -516,12 +582,24 @@ namespace AvaTrack.UI.Studio
             _osf == null ? null :
             _osf.Error ?? (_osf.IsReceivingData ? $"OpenSeeFace · {_osf.PacketsPerSecond:0} faces/s" : "OpenSeeFace is starting (a few seconds)…");
 
+        private readonly List<string> _cameraWarningsCache = new List<string>();
+
         /// <summary>Plain-language problems with the running webcam (empty when fine or off).</summary>
         public List<string> CameraWarnings
         {
             get
             {
-                if (_router == null || _webcam == null || !_webcam.IsRunning) return new List<string>();
+                if (_router == null || _webcam == null || !_webcam.IsRunning)
+                {
+                    _cameraWarningsCache.Clear();
+                    return _cameraWarningsCache;
+                }
+                if (_webcam.IsCameraDisconnected)
+                {
+                    _cameraWarningsCache.Clear();
+                    _cameraWarningsCache.Add("Webcam disconnected — waiting for it to plug back in.");
+                    return _cameraWarningsCache;
+                }
                 return CameraDiagnostics.Warnings(_webcam.ActiveDeviceName, _webcam.HasVideo ? _webcam.Brightness : -1f,
                     _webcam.CameraFps, _webcam.PromisedFps, Time.realtimeSinceStartupAsDouble - _trackingStartedAt);
             }
@@ -1667,7 +1745,12 @@ namespace AvaTrack.UI.Studio
             }
 
             bool wasCalibrating = _calibration.IsQuickCalibrating;
-            _router.Tick(Time.realtimeSinceStartupAsDouble, _face, _body);
+            double nowDouble = Time.realtimeSinceStartupAsDouble;
+            if (_iphone != null)
+            {
+                TickIPhoneWatchdog(nowDouble, _iphone.IsReceivingData);
+            }
+            _router.Tick(nowDouble, _face, _body);
 
             if (_host != null && _host.IsLoaded)
             {
@@ -1715,16 +1798,44 @@ namespace AvaTrack.UI.Studio
             if (_photoBody.IsValid) _host.ApplyBodyFrame(_photoBody);
         }
 
+        private bool _cleanedUp;
+
+        private void OnApplicationQuit()
+        {
+            CleanupOnExit();
+        }
+
         private void OnDestroy()
         {
-            // Closing the app must not lose the take.
-            _overlay.Dispose();
-            StopMotionRecording();
-            try { _motionSave?.Wait(); }
-            catch (AggregateException ex) { Debug.LogException(ex); }
-            if (_viewSaveAt > 0f) SaveView();
-            StopTracking(notify: false);
-            _spout?.StopOutput();
+            CleanupOnExit();
+        }
+
+        private void CleanupOnExit()
+        {
+            if (_cleanedUp) return;
+            _cleanedUp = true;
+
+            // Closing the app must never hang or lose a take.
+            SafeShutdown(() => _overlay.Dispose(), "DesktopOverlay");
+            SafeShutdown(() => StopMotionRecording(), "MotionRecording");
+            SafeShutdown(() =>
+            {
+                if (_motionSave != null && !_motionSave.IsCompleted)
+                {
+                    _motionSave.Wait(TimeSpan.FromSeconds(5));
+                }
+            }, "MotionSaveWait");
+            SafeShutdown(() => { if (_viewSaveAt > 0f) SaveView(); }, "SaveView");
+            SafeShutdown(() => StopTracking(notify: false), "StopTracking");
+            SafeShutdown(() => _vcam?.StopOutput(), "VirtualCamera");
+            SafeShutdown(() => _spout?.StopOutput(), "Spout");
+            SafeShutdown(() => { if (IsDebugLogging) SetDebugLog(false); }, "DebugLog");
+        }
+
+        private static void SafeShutdown(Action action, string label)
+        {
+            try { action(); }
+            catch (Exception ex) { Debug.LogWarning($"[StudioSession] Shutdown cleanup ({label}): {ex.Message}"); }
         }
 
         private void OnTrackerNotice(string message) => SetStatus(message, false);

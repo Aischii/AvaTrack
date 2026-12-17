@@ -18,7 +18,9 @@ namespace AvaTrack.UI.Studio
 
         private const int VkShift = 0x10, VkCtrl = 0x11, VkAlt = 0x12;
         private readonly HashSet<string> _down = new HashSet<string>();
+        private readonly List<string> _pressedBuffer = new List<string>(8);
         private readonly Dictionary<string, bool> _active = new Dictionary<string, bool>();
+        private static readonly int[] BindableKeyCodes = BuildBindableKeys();
         private static bool _apiOk = true;
 
         /// <summary>Set while the UI waits for a key to assign to this expression id.</summary>
@@ -52,27 +54,30 @@ namespace AvaTrack.UI.Studio
         public static string Combo(bool ctrl, bool alt, bool shift, int vk) =>
             (ctrl ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (shift ? "Shift+" : "") + KeyName(vk);
 
-        private static IEnumerable<int> BindableKeys()
+        private static int[] BuildBindableKeys()
         {
-            for (int vk = 0x30; vk <= 0x39; vk++) yield return vk;
-            for (int vk = 0x41; vk <= 0x5A; vk++) yield return vk;
-            for (int vk = 0x60; vk <= 0x6F; vk++) yield return vk;
-            for (int vk = 0x70; vk <= 0x87; vk++) yield return vk;
-            foreach (int vk in new[] { 0x1B, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2D, 0x2E }) yield return vk;
+            var list = new List<int>(64);
+            for (int vk = 0x30; vk <= 0x39; vk++) list.Add(vk);
+            for (int vk = 0x41; vk <= 0x5A; vk++) list.Add(vk);
+            for (int vk = 0x60; vk <= 0x6F; vk++) list.Add(vk);
+            for (int vk = 0x70; vk <= 0x87; vk++) list.Add(vk);
+            foreach (int vk in new[] { 0x1B, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2D, 0x2E }) list.Add(vk);
+            return list.ToArray();
         }
 
-        /// <summary>Combo strings pressed this frame (newly down).</summary>
+        /// <summary>Combo strings pressed this frame (newly down). Reuses internal buffer to stay allocation-free.</summary>
         private List<string> NewlyPressed()
         {
-            var pressed = new List<string>();
+            _pressedBuffer.Clear();
             bool ctrl = IsDown(VkCtrl), alt = IsDown(VkAlt), shift = IsDown(VkShift);
-            foreach (int vk in BindableKeys())
+            for (int i = 0; i < BindableKeyCodes.Length; i++)
             {
+                int vk = BindableKeyCodes[i];
                 string key = KeyName(vk);
-                if (IsDown(vk)) { if (_down.Add(key)) pressed.Add(Combo(ctrl, alt, shift, vk)); }
+                if (IsDown(vk)) { if (_down.Add(key)) _pressedBuffer.Add(Combo(ctrl, alt, shift, vk)); }
                 else _down.Remove(key);
             }
-            return pressed;
+            return _pressedBuffer;
         }
 
         public void Listen(string expressionId) { Listening = expressionId; Changed?.Invoke(); }

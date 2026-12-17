@@ -281,6 +281,7 @@
                     <ui:VisualElement class="option-card">
                         <ui:Label text="Tracking status" class="option-title" />
                         <ui:Label name="status-detail" text="" class="status-text" />
+                        <ui:Label name="perf-status" text="" class="muted" />
                         <ui:Label name="iphone-endpoint" text="" class="muted" />
                         <ui:Label text="Point iFacialMocap on your iPhone at this address (same Wi-Fi)." class="option-help" />
                     </ui:VisualElement>

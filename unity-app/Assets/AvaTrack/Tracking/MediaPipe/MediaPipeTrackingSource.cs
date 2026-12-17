@@ -240,14 +240,68 @@ namespace AvaTrack.Tracking.MediaPipe
             Dispatch(slot, w, h, tsMs);
         }
 
+        public const double DisconnectTimeoutSeconds = 4.0;
+        public const double ReconnectPollIntervalSeconds = 2.0;
+
+        private bool _frameDeliveredThisTick;
+        private double _lastCameraFrameTime = -1;
+        private double _lastReconnectPoll = -10;
+
+        /// <summary>True when an active webcam stopped delivering frames and AvaTrack is polling for replug.</summary>
+        public bool IsCameraDisconnected { get; private set; }
+
         private void CountCameraFrame(double now)
         {
+            _frameDeliveredThisTick = true;
             _camFrames++;
             if (now - _camClock >= 1.0)
             {
                 CameraFps = (float)(_camFrames / (now - _camClock));
                 _camFrames = 0;
                 _camClock = now;
+            }
+        }
+
+        /// <summary>
+        /// Detects webcam unplug/stall after <see cref="DisconnectTimeoutSeconds"/> and polls every
+        /// <see cref="ReconnectPollIntervalSeconds"/> until frames resume or <paramref name="tryReopen"/> succeeds.
+        /// </summary>
+        public void CheckDisconnectRecovery(double nowSeconds, bool hasLiveFrame, Func<bool> tryReopen)
+        {
+            if (hasLiveFrame)
+            {
+                _lastCameraFrameTime = nowSeconds;
+                if (IsCameraDisconnected)
+                {
+                    IsCameraDisconnected = false;
+                    Notice?.Invoke("Webcam reconnected");
+                }
+                return;
+            }
+
+            if (!IsCameraDisconnected && _lastCameraFrameTime > 0 &&
+                (nowSeconds - _lastCameraFrameTime) >= DisconnectTimeoutSeconds)
+            {
+                IsCameraDisconnected = true;
+                if (_isRunning)
+                {
+                    ReleaseCamera();
+                }
+                _lastReconnectPoll = nowSeconds;
+                Notice?.Invoke("Webcam disconnected — waiting for it to reconnect…");
+                return;
+            }
+
+            if (IsCameraDisconnected && tryReopen != null &&
+                (nowSeconds - _lastReconnectPoll) >= ReconnectPollIntervalSeconds)
+            {
+                _lastReconnectPoll = nowSeconds;
+                if (tryReopen())
+                {
+                    IsCameraDisconnected = false;
+                    _lastCameraFrameTime = nowSeconds;
+                    Notice?.Invoke("Webcam reconnected");
+                }
             }
         }
 
@@ -289,6 +343,10 @@ namespace AvaTrack.Tracking.MediaPipe
                 return;
             }
 
+            _lastCameraFrameTime = Time.realtimeSinceStartupAsDouble;
+            _lastReconnectPoll = _lastCameraFrameTime;
+            IsCameraDisconnected = false;
+
             if (!EnsureCamera()) return;
 
             _assembler.Reset();
@@ -300,6 +358,8 @@ namespace AvaTrack.Tracking.MediaPipe
         public void StopSource()
         {
             _isRunning = false;
+            IsCameraDisconnected = false;
+            _lastCameraFrameTime = -1;
             if (!_previewRequested) ReleaseCamera();
             Overlay.Clear();
 
@@ -356,22 +416,36 @@ namespace AvaTrack.Tracking.MediaPipe
 
         private void Update()
         {
+            double now = Time.realtimeSinceStartupAsDouble;
+            _frameDeliveredThisTick = false;
+
             Recorder?.Flush();
             CheckPoseFallback();
 
             if (_native != null)
             {
                 PollNative();
+                if (_isRunning)
+                {
+                    CheckDisconnectRecovery(now, _frameDeliveredThisTick, EnsureCamera);
+                }
                 return;
             }
 
-            if (!_isRunning || _webCamTexture == null || !_webCamTexture.isPlaying || !_webCamTexture.didUpdateThisFrame)
+            if (_isRunning && _webCamTexture != null && _webCamTexture.isPlaying && _webCamTexture.didUpdateThisFrame)
             {
-                return;
+                CountCameraFrame(now);
+                DispatchWebCamFrame(now);
             }
 
-            CountCameraFrame(Time.realtimeSinceStartupAsDouble);
+            if (_isRunning)
+            {
+                CheckDisconnectRecovery(now, _frameDeliveredThisTick, EnsureCamera);
+            }
+        }
 
+        private void DispatchWebCamFrame(double now)
+        {
             int w = _webCamTexture.width;
             int h = _webCamTexture.height;
             if (w <= 16 || h <= 16)
@@ -380,7 +454,7 @@ namespace AvaTrack.Tracking.MediaPipe
             }
 
             EnsureRing(w, h);
-            long tsMs = Math.Max(_lastFrameTimestampMs + 1, (long)(Time.realtimeSinceStartupAsDouble * 1000.0));
+            long tsMs = Math.Max(_lastFrameTimestampMs + 1, (long)(now * 1000.0));
             _lastFrameTimestampMs = tsMs;
 
             // Copy into a plain RGBA texture on the GPU, turning the image upright on the way. The webcam's own

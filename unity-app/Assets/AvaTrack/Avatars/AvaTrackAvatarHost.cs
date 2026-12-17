@@ -97,8 +97,7 @@ namespace AvaTrack.Avatars
                 throw new ArgumentException("Avatar path is empty.", nameof(path));
             }
 
-            Unload(applyProfile: true);
-
+            // Load the replacement first so a corrupt or unsupported file keeps the current avatar intact.
             IAvatarAdapter adapter;
 
             if (_vrmLoader.CanLoad(path))
@@ -114,6 +113,8 @@ namespace AvaTrack.Avatars
                 throw new NotSupportedException(
                     $"Unsupported avatar format '{Path.GetExtension(path)}'. Expected .vrm or .avatrack.");
             }
+
+            Unload(applyProfile: true);
 
             Current = adapter;
             _skeleton = MotionSkeleton.Capture(adapter.RootObject);

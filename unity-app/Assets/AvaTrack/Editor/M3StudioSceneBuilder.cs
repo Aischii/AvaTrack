@@ -40,8 +40,10 @@ namespace AvaTrack.Editor
             Build();
             EnsureRuntimeShadersIncluded();
             string output = System.IO.Path.GetFullPath("Builds/AvaTrack/AvaTrack.exe");
+            string bundleVersion = System.Environment.GetEnvironmentVariable("AVATRACK_VERSION");
             PlayerSettings.productName = "AvaTrack";
             PlayerSettings.companyName = "AvaTrack";
+            PlayerSettings.bundleVersion = string.IsNullOrWhiteSpace(bundleVersion) ? "0.1.0-alpha" : bundleVersion.Trim();
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;

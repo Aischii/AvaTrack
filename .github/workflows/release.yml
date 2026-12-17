@@ -1,0 +1,80 @@
+name: Release AvaTrack
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without leading v (e.g. 0.1.0-alpha)'
+        required: true
+        default: '0.1.0-alpha'
+
+permissions:
+  contents: write
+
+jobs:
+  package-vpm-and-installer:
+    name: Package Windows Installer & VPM Repo
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $raw = "${{ github.event.inputs.version }}"
+          if (-not $raw) {
+            $raw = "${{ github.ref_name }}" -replace '^v', ''
+          }
+          echo "version=$raw" >> $env:GITHUB_OUTPUT
+
+      - name: Package VPM repository
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $repo = "${{ github.repository }}"
+          $baseUrl = "https://github.com/$repo/releases/download/v$ver"
+          # Generates dist/vpm/index.json and com.avatrack.exporter-<ver>.zip
+          New-Item -ItemType Directory -Force -Path dist/vpm | Out-Null
+          $pkg = Get-Content vcc-exporter/Packages/com.avatrack.exporter/package.json -Raw | ConvertFrom-Json
+          $zipName = "$($pkg.name)-$($pkg.version).zip"
+          Compress-Archive -Path vcc-exporter/Packages/com.avatrack.exporter/* -DestinationPath "dist/vpm/$zipName" -Force
+          $sha = (Get-FileHash "dist/vpm/$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $index = [ordered]@{
+            name = 'AvaTrack VPM Repository'
+            author = 'AvaTrack Contributors'
+            url = "$baseUrl/index.json"
+            id = 'dev.avatrack.vpm'
+            packages = @{
+              $pkg.name = @{
+                versions = @{
+                  $pkg.version = @{
+                    name = $pkg.name
+                    displayName = $pkg.displayName
+                    version = $pkg.version
+                    unity = $pkg.unity
+                    description = $pkg.description
+                    author = $pkg.author
+                    license = $pkg.license
+                    url = "$baseUrl/$zipName"
+                    zipSHA256 = $sha
+                    vpmDependencies = $pkg.vpmDependencies
+                  }
+                }
+              }
+            }
+          }
+          $index | ConvertTo-Json -Depth 10 | Set-Content -Path dist/vpm/index.json -Encoding UTF8
+
+      - name: Upload VPM assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/vpm/*
+          draft: false
+          prerelease: true
