@@ -82,3 +82,7 @@ unity-app/Logs/
 
 # Downloaded third-party binaries (OpenSeeFace, ~300 MB unpacked)
 unity-app/ThirdParty/
+
+# Native helper test binaries & release packaging outputs
+native/vcam/*.exe
+dist/

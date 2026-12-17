@@ -10,6 +10,7 @@ namespace AvaTrack.UI.Studio
     /// <c>-avatrack-avatar &lt;path&gt;</c>, <c>-avatrack-theme light|dark</c>, <c>-avatrack-mode simple|advanced</c>,
     /// <c>-avatrack-card avatar|tracking|output|motion|settings</c>, <c>-avatrack-library &lt;folder&gt;</c> (start menu
     /// avatar folder), <c>-avatrack-menu-walk</c> (start the mannequin's walk now),
+    /// <c>-avatrack-wheel</c> / <c>-avatrack-photo</c> (open Radial Wheel or Photo Studio),
     /// <c>-avatrack-screenshot &lt;png&gt;</c> (captures the window, UI included, then quits).
     /// </summary>
     public sealed class StudioLaunchArgs : MonoBehaviour
@@ -35,6 +36,8 @@ namespace AvaTrack.UI.Studio
             string library = Value(args, "-avatrack-library");
             bool walk = Array.IndexOf(args, "-avatrack-menu-walk") >= 0;
             bool wizard = Array.IndexOf(args, "-avatrack-wizard") >= 0;
+            bool wheel = Array.IndexOf(args, "-avatrack-wheel") >= 0;
+            bool photo = Array.IndexOf(args, "-avatrack-photo") >= 0;
 
             yield return null; // let the UI bind
 
@@ -71,6 +74,17 @@ namespace AvaTrack.UI.Studio
             }
 
             if (wizard && _ui != null && _ui.Wizard != null) _ui.Wizard.Open();
+            if (wheel && _ui != null && _ui.Wheel != null)
+            {
+                _ui.Wheel.Open();
+                _ui.Refresh();
+            }
+            if (photo && _ui != null && _ui.PhotoStudio != null)
+            {
+                _ui.PhotoStudio.Open();
+                _session?.SetPhotoPose(PhotoPosePreset.PeaceSign);
+                _ui.Refresh();
+            }
 
             if (string.IsNullOrEmpty(screenshot)) yield break;
 

@@ -46,11 +46,13 @@ namespace AvaTrack.UI.Studio
         private static readonly (string keys, string action)[] Shortcuts =
         {
             ("Space", "Away mode"),
+            ("Tab", "Expressions & gestures"),
             ("Ctrl + K", "Calibrate"),
             ("Ctrl + P", "Save PNG"),
             ("Ctrl + O", "Open avatar"),
+            ("Alt + O", "Overlay click-through"),
             ("F9", "Hide / show UI"),
-            ("Esc", "Close card"),
+            ("Esc", "Close overlay / Zen"),
             ("Double-click", "Reset view"),
         };
 
@@ -76,6 +78,12 @@ namespace AvaTrack.UI.Studio
 
         /// <summary>Calibration wizard (first camera start, or Tracking card → Calibration wizard).</summary>
         public CalibrationWizard Wizard { get; private set; }
+
+        /// <summary>VRChat-style Expression Radial Wheel &amp; Hand Gesture Strip (Tab).</summary>
+        public ExpressionWheelOverlay Wheel { get; private set; }
+
+        /// <summary>Thumbnail / Photo Studio Mode overlay (Photo icon).</summary>
+        public PhotoStudioOverlay PhotoStudio { get; private set; }
 
         public bool IsZen => _root != null && _root.ClassListContains("is-zen");
         public bool IsIdle => _root != null && _root.ClassListContains("is-idle");
@@ -124,12 +132,20 @@ namespace AvaTrack.UI.Studio
             // Live half of the bar.
             Click("live-calibrate", () => _session.Calibrate());
             Click("live-away", () => _session.AwayMode = !_session.AwayMode);
-            Click("live-photo", CapturePng);
+            Click("live-expressions", ToggleWheel);
+            Click("live-photo", TogglePhotoStudio);
             Click("live-record", () => _session.ToggleMotionRecording());
             Click("motion-btn", () => _session.ToggleMotionRecording());
             Click("motion-folder-btn", () => _session.OpenMotionFolder());
             Click("live-golive", () => _session.SetSpout(!_session.IsSpoutActive));
             Click("live-hide", () => SetZen(true));
+
+            // Desktop Overlay controls.
+            Click("overlay-btn", () => _session.SetDesktopOverlay(!_session.IsDesktopOverlayActive));
+            _root.Q<Toggle>("overlay-clickthrough-toggle")?.RegisterValueChangedCallback(e =>
+                _session?.SetOverlayClickThrough(e.newValue));
+            Click("overlay-pill-clickthrough", () => _session.ToggleOverlayClickThrough());
+            Click("overlay-pill-exit", () => _session.SetDesktopOverlay(false));
 
             // Checklist.
             Click("step-avatar-btn", OpenAvatarDialog);
@@ -177,8 +193,22 @@ namespace AvaTrack.UI.Studio
                 var source = _root.Q<DropdownField>("tracking-source");
                 if (source != null) source.index = i;
             });
+            if (Wheel != null)
+            {
+                Wheel.Close();
+                Wheel.Root.RemoveFromHierarchy();
+            }
+            Wheel = new ExpressionWheelOverlay(_root, _session);
+
+            if (PhotoStudio != null)
+            {
+                PhotoStudio.Close();
+                PhotoStudio.Root.RemoveFromHierarchy();
+            }
+            PhotoStudio = new PhotoStudioOverlay(_root, _session);
+
             Click("wizard-btn", () => Wizard?.Open());
-            StyleControls(); // again for the preview and wizard controls built in code
+            StyleControls(); // again for the preview, wizard, wheel and photo studio controls built in code
             Preview.DevicePicked += name =>
             {
                 if (_session != null && _session.CameraDevices.Length > 0) _session.CameraDevice = name;
@@ -358,8 +388,9 @@ namespace AvaTrack.UI.Studio
                 s.label = string.Empty;
                 s.showInputField = false;
                 s.parent.Insert(s.parent.IndexOf(s), head);
-                s.RegisterValueChangedCallback(e => value.text = $"{Mathf.RoundToInt(e.newValue)}%");
-                value.text = $"{Mathf.RoundToInt(s.value)}%";
+                string unit = s.ClassListContains("slider-deg") ? "°" : "%";
+                s.RegisterValueChangedCallback(e => value.text = $"{Mathf.RoundToInt(e.newValue)}{unit}");
+                value.text = $"{Mathf.RoundToInt(s.value)}{unit}";
                 _sliderValues.Add(new KeyValuePair<Slider, Label>(s, value));
             }
             foreach (Toggle t in _root.Query<Toggle>().ToList())
@@ -375,7 +406,11 @@ namespace AvaTrack.UI.Studio
 
         private void RefreshSliderValues()
         {
-            foreach (KeyValuePair<Slider, Label> p in _sliderValues) p.Value.text = $"{Mathf.RoundToInt(p.Key.value)}%";
+            foreach (KeyValuePair<Slider, Label> p in _sliderValues)
+            {
+                string unit = p.Key.ClassListContains("slider-deg") ? "°" : "%";
+                p.Value.text = $"{Mathf.RoundToInt(p.Key.value)}{unit}";
+            }
         }
 
         public ExpressionCaptureView CaptureView { get; private set; }
@@ -510,11 +545,15 @@ namespace AvaTrack.UI.Studio
             _globalBuilt = _hotkeysBuilt;
             _root.Q("global-hotkey-list")?.Clear();
             _root.Q("motion-hotkey-list")?.Clear();
+            _root.Q("overlay-hotkey-list")?.Clear();
             ExpressionHotkeys hk = _session.Hotkeys;
             foreach (string id in ExpressionHotkeys.ActionIds)
             {
                 string action = id;
-                VisualElement list = _root.Q(id == ExpressionHotkeys.RecordMotion ? "motion-hotkey-list" : "global-hotkey-list");
+                string listName = id == ExpressionHotkeys.RecordMotion ? "motion-hotkey-list"
+                    : id == ExpressionHotkeys.ToggleOverlayClickThrough ? "overlay-hotkey-list"
+                    : "global-hotkey-list";
+                VisualElement list = _root.Q(listName);
                 if (list == null) continue;
                 var row = new VisualElement();
                 row.AddToClassList("hotkey-row");
@@ -683,7 +722,7 @@ namespace AvaTrack.UI.Studio
             _root.EnableInClassList("theme-dark", !light);
             _root.Q("theme-dark-btn")?.EnableInClassList("is-selected", !light);
             _root.Q("theme-light-btn")?.EnableInClassList("is-selected", light);
-            if (_session != null && _session.ViewportCamera != null)
+            if (_session != null && _session.ViewportCamera != null && !_session.IsDesktopOverlayActive)
             {
                 _session.ViewportCamera.clearFlags = CameraClearFlags.SolidColor;
                 _session.ViewportCamera.backgroundColor = light ? LightViewport : DarkViewport;
@@ -740,6 +779,12 @@ namespace AvaTrack.UI.Studio
                 if (e.button == 0 && e.clickCount == 2)
                 {
                     _session.ResetView();
+                    return;
+                }
+
+                if (_session.IsDesktopOverlayActive && !_session.IsOverlayClickThrough && e.button == 0)
+                {
+                    _session.BeginOverlayWindowDrag();
                     return;
                 }
 
@@ -839,6 +884,25 @@ namespace AvaTrack.UI.Studio
             else _session.StartLandmarkRecording(label);
         }
 
+        public void ToggleWheel()
+        {
+            if (Wheel == null) return;
+            Wheel.Toggle();
+            Refresh();
+        }
+
+        public void TogglePhotoStudio()
+        {
+            if (PhotoStudio == null) return;
+            if (PhotoStudio.IsOpen) PhotoStudio.Close();
+            else
+            {
+                if (Wheel != null && Wheel.IsOpen) Wheel.Close();
+                PhotoStudio.Open();
+            }
+            Refresh();
+        }
+
         private void CapturePng()
         {
             _session.CapturePng(_session.OutputResolution);
@@ -848,14 +912,31 @@ namespace AvaTrack.UI.Studio
         {
             if (_session == null) return;
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            bool textFocused = _root?.panel?.focusController?.focusedElement is TextField;
 
             if (Input.GetKeyDown(KeyCode.F9)) SetZen(!IsZen);
-            if (Input.GetKeyDown(KeyCode.Escape) && IsZen) SetZen(false);
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (Wheel != null && Wheel.IsOpen) { Wheel.Close(); Refresh(); }
+                else if (PhotoStudio != null && PhotoStudio.IsOpen) { PhotoStudio.Close(); Refresh(); }
+                else if (IsZen) SetZen(false);
+            }
+            if (!textFocused && Input.GetKeyDown(KeyCode.Tab) && !IsZen) ToggleWheel();
+            if (!textFocused && Wheel != null && Wheel.IsOpen)
+            {
+                for (int d = 1; d <= 8; d++)
+                {
+                    if (Input.GetKeyDown(KeyCode.Alpha0 + d) || Input.GetKeyDown(KeyCode.Keypad0 + d))
+                    {
+                        Wheel.HandleNumberKey(d);
+                    }
+                }
+            }
             if (ctrl && Input.GetKeyDown(KeyCode.K)) _session.Calibrate();
             if (ctrl && Input.GetKeyDown(KeyCode.P)) CapturePng();
             if (ctrl && Input.GetKeyDown(KeyCode.O)) OpenAvatarDialog();
 
-            if (Input.GetKeyDown(KeyCode.Space) && !(_root?.panel?.focusController?.focusedElement is TextField))
+            if (Input.GetKeyDown(KeyCode.Space) && !textFocused)
             {
                 _session.AwayMode = !_session.AwayMode;
             }
@@ -953,6 +1034,33 @@ namespace AvaTrack.UI.Studio
             // Bar states.
             _root.Q("live-golive")?.EnableInClassList("is-live", live);
             _root.Q("live-away")?.EnableInClassList("is-active", _session.AwayMode);
+            _root.Q("live-expressions")?.EnableInClassList("is-active", Wheel != null && Wheel.IsOpen);
+            _root.Q("live-photo")?.EnableInClassList("is-active", _session.IsPhotoStudioOpen);
+
+            // Desktop Overlay state & viewport transparency.
+            bool overlay = _session.IsDesktopOverlayActive;
+            bool clickThrough = _session.IsOverlayClickThrough;
+            _root.EnableInClassList("is-overlay", overlay);
+            _root.EnableInClassList("is-overlay-clickthrough", clickThrough);
+            SetText("overlay-status", !overlay ? "Windowed studio" : clickThrough ? "Overlay active · click-through" : "Overlay active · draggable");
+            SetText("overlay-btn", overlay ? "Exit desktop overlay" : "Enter desktop overlay");
+            _root.Q("overlay-btn")?.EnableInClassList("is-live", overlay);
+            var ctToggle = _root.Q<Toggle>("overlay-clickthrough-toggle");
+            if (ctToggle != null)
+            {
+                ctToggle.SetEnabled(overlay);
+                ctToggle.SetValueWithoutNotify(clickThrough);
+            }
+            if (_session.ViewportCamera != null)
+            {
+                _session.ViewportCamera.clearFlags = CameraClearFlags.SolidColor;
+                _session.ViewportCamera.backgroundColor = overlay
+                    ? new Color(0f, 0f, 0f, 0f)
+                    : (IsLightTheme ? LightViewport : DarkViewport);
+            }
+
+            if (Wheel != null && Wheel.IsOpen) Wheel.Refresh();
+            PhotoStudio?.Refresh();
         }
 
         private void Step(string id, bool isDone, string detail, string buttonText)

@@ -37,12 +37,20 @@ namespace AvaTrack.Outputs
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             File.WriteAllBytes(path, png);
 
-            if (request.CopyToClipboard)
+            if (request.CopyToClipboard && !WindowsClipboard.TrySetPng(png))
             {
                 GUIUtility.systemCopyBuffer = path;
             }
 
             return path;
+        }
+
+        /// <summary>Renders <paramref name="captureCamera"/> and copies the PNG directly to the clipboard.</summary>
+        public (byte[] png, bool copiedPng) CaptureToClipboard(Camera captureCamera, ThumbnailCaptureRequest request)
+        {
+            byte[] png = CapturePng(captureCamera, request);
+            bool copied = WindowsClipboard.TrySetPng(png);
+            return (png, copied);
         }
 
         /// <summary>Renders <paramref name="captureCamera"/> at the requested size and returns PNG bytes.</summary>

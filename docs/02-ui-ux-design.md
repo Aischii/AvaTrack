@@ -85,21 +85,20 @@ The front door, like a game title screen. It covers the studio until an avatar i
 - **Calibration wizard**: pick a source, hold your hands beside your face (measures arm proportions), then hold a neutral face.
 - **Expression capture**: 11 poses with the live camera, a countdown and progress. See [03 §7](03-tracking-and-calibration.md#7-calibration).
 
-### 2.3 Expression Radial Wheel & Hand Gesture Strip — planned
+### 2.3 Expression Radial Wheel & Hand Gesture Strip (`Tab`)
 
-Not built yet. Today, expressions are toggled with hotkeys set in the Face tab. The plan, after VRChat's radial menu:
-- **Center Ring**: `Reset All` / `Close` / `Costumes` / `Expressions` / `Advanced FX`.
-- **Bottom Hand Gesture Strip**: Left & Right quick-toggle icons (`Neutral`, `Fist`, `Open`, `Point`, `Peace`, `Rock`, `FingerGun`, `ThumbsUp`) + keyboard hotkey badges (`1`–`8`).
+- **Center Ring**: `Reset All` hub button + 8-slice Painter2D radial wheel + `All` / `Expressions` / `Costumes` category pills + `< Page >` paging.
+- **Bottom Hand Gesture Strip**: `Both` / `Left` / `Right` target selector + `Auto` clear + 8 quick buttons (`Neutral`, `Fist`, `Open`, `Point`, `Peace`, `Rock`, `Gun`, `Thumb`) with `1`–`8` keyboard shortcuts.
 - Supports both **VRM Expressions** (auto-populated from VRM0/1 clips) and **VRChat Avatars 3.0** toggles/menus from `.avatrack`.
 
-### 2.4 Thumbnail / Photo Studio Mode — planned
+### 2.4 Thumbnail / Photo Studio Mode (`[Photo]` in live bar)
 
-Not built yet. Today the Photo button saves a transparent PNG, and lighting presets are in the Look card. The plan: clicking `[Photo]` switches the bottom dock into **Photo Studio Bar**:
-- **Pose Source**: `[Freeze Live Tracking]` or `[Pose Preset: Wave / Peace / Portrait / Idle]`
-- **Expression Override**: Pick any expression + adjust blend weight slider
-- **Studio Lighting**: `Key Light` intensity/angle, `Rim Light` color/intensity, `Ambient`
-- **Camera**: `FOV (10°–60°)` slider, `Save View` / `Restore View`, `Rule of Thirds Grid` toggle
-- **Export**: `[Save Transparent PNG (1080p)]` / `[Save 4K PNG]` — saves directly with a clean alpha channel for YouTube/Twitch thumbnails.
+Clicking `[Photo]` in the live bar opens **Photo Studio Mode** (`Ctrl + P` remains an instant PNG snapshot anywhere):
+- **Pose Source**: `[Freeze live]` (`3s` / `5s` timer or instant) or `[Preset: Neutral Stand / Wave / Peace Sign / Thinking / Portrait Lean / Hands on Hips]`.
+- **Expression & Gaze**: Pick any avatar expression + weight slider, plus **Look at camera** eye-gaze lock.
+- **Studio Lighting**: `Look` preset (`Studio` / `Soft` / `Dramatic` / `Flat`) + `Rim light` strength slider.
+- **Camera**: `FOV (10°–60°)` slider, `Save view` / `Reset view`, `Rule of thirds grid` toggle (excluded from PNG output).
+- **Export**: `[Save 1080p PNG]`, `[Save 4K PNG]`, and `[Copy PNG]` (writes RGBA PNG directly to the Windows clipboard).
 
 ---
 
@@ -116,11 +115,13 @@ These work while AvaTrack is focused:
 | Shortcut | Action |
 | :--- | :--- |
 | `Space` | Away mode |
+| `Tab` | Open / close Expression Radial Wheel & Hand Gesture strip |
+| `1` – `8` (wheel open) | Trigger Hand Gesture override (`Neutral` .. `ThumbsUp`) |
 | `Ctrl + K` | Quick calibrate (3 s) |
 | `Ctrl + O` | Open avatar file |
 | `Ctrl + P` | Save transparent PNG |
 | `F9` | Hide or show the whole interface |
-| `Esc` | Show the interface again when hidden |
+| `Esc` | Close wheel, Photo Studio, or Zen mode |
 | Double-click viewport | Reset the view |
 
 These work everywhere, also while OBS or a game is focused, and can be changed:
@@ -130,8 +131,7 @@ These work everywhere, also while OBS or a game is focused, and can be changed:
 | `Ctrl + Shift + R` | Re-center head and body | Body tab |
 | `Ctrl + Shift + E` | Turn off expressions switched on by hotkeys | Body tab |
 | `Ctrl + Shift + F9` | Start or stop motion recording | Output tab |
+| `Alt + O` | Toggle Desktop Overlay click-through | Output tab |
 | None by default | Toggle one avatar expression | Face tab, per avatar |
 
 AvaTrack only reads these keys. The focused app still receives them.
-
-Planned: `Tab` for the radial wheel and `Alt + O` for overlay click-through.

@@ -162,6 +162,7 @@
 .icon-settings { background-image: url("../Icons/settings.svg"); }
 .icon-calibrate { background-image: url("../Icons/calibrate.svg"); }
 .icon-away { background-image: url("../Icons/away.svg"); }
+.icon-expressions { background-image: url("../Icons/expressions.svg"); }
 .icon-photo { background-image: url("../Icons/photo.svg"); }
 .icon-golive { background-image: url("../Icons/golive.svg"); }
 .icon-hide { background-image: url("../Icons/hide.svg"); }
@@ -1022,3 +1023,174 @@
 .studio-root .unity-base-text-field__input:focus { border-color: var(--accent-primary); }
 .studio-root .unity-integer-field > .unity-base-field__label { min-width: 60px; color: var(--text-muted); }
 .studio-root .diag-warning { color: var(--accent-warn); white-space: normal; margin-top: 4px; }
+
+/* ---- Desktop Overlay Mode ---- */
+.overlay-pill {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    translate: -50% 0;
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 22px;
+    display: none;
+}
+.overlay-pill > Button { margin: 0 4px; }
+.studio-root.is-overlay .overlay-pill { display: flex; }
+.studio-root.is-overlay-clickthrough .overlay-pill { display: none; }
+.studio-root.is-overlay .side-panel,
+.studio-root.is-overlay .panel-expand-btn,
+.studio-root.is-overlay .bottom-bar,
+.studio-root.is-overlay .empty-state { display: none; }
+
+/* ---- Expression Radial Wheel & Hand Gesture Strip ---- */
+.wheel-overlay {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    background-color: rgba(10, 12, 18, 0.45);
+    align-items: center;
+    justify-content: center;
+}
+.wheel-container {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+.wheel-header {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 20px;
+    margin-bottom: 12px;
+}
+.wheel-pill {
+    margin: 0 3px;
+    padding: 4px 12px;
+    border-radius: 14px;
+    border-width: 0;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--text-muted);
+}
+.wheel-pill.is-selected {
+    background-color: var(--accent-primary);
+    color: #FFFFFF;
+    -unity-font-style: bold;
+}
+.wheel-page-btn {
+    margin: 0 3px;
+    padding: 4px 9px;
+}
+.wheel-ring-wrap {
+    width: 360px;
+    height: 360px;
+    align-items: center;
+    justify-content: center;
+}
+.wheel-ring-canvas {
+    position: absolute;
+    left: 0; top: 0; width: 360px; height: 360px;
+}
+.wheel-labels-host {
+    position: absolute;
+    left: 0; top: 0; width: 360px; height: 360px;
+}
+.wheel-slice-label {
+    position: absolute;
+    width: 88px;
+    height: 28px;
+    -unity-text-align: middle-center;
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.wheel-slice-label.is-active { color: #FFFFFF; }
+.wheel-center-btn {
+    width: 102px;
+    height: 102px;
+    border-radius: 51px;
+    background-color: var(--bg-surface);
+    border-width: 1px;
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+    -unity-font-style: bold;
+}
+.wheel-center-btn:hover { border-color: var(--accent-primary); }
+
+.gesture-strip {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 14px;
+    margin-top: 14px;
+}
+.gesture-buttons {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-left: 10px;
+}
+.gesture-btn {
+    margin: 0 3px;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+.gesture-btn.is-active {
+    background-color: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #FFFFFF;
+}
+
+/* ---- Photo Studio Mode ---- */
+.studio-root.is-photo-studio .side-panel,
+.studio-root.is-photo-studio .panel-expand-btn,
+.studio-root.is-photo-studio .bottom-bar { display: none; }
+.photo-studio-overlay {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+.photo-thirds-grid {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+.thirds-line-v {
+    position: absolute;
+    top: 0; bottom: 0; width: 1px;
+    background-color: rgba(255, 255, 255, 0.28);
+}
+.thirds-line-h {
+    position: absolute;
+    left: 0; right: 0; height: 1px;
+    background-color: rgba(255, 255, 255, 0.28);
+}
+.photo-timer-banner {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    translate: -50% -50%;
+}
+.photo-panel {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    bottom: 84px;
+    width: 320px;
+    padding: 12px 12px 12px 14px;
+    flex-direction: column;
+}
+.photo-panel > * { flex-shrink: 0; }
+.photo-panel .option-card { padding: 10px 12px; margin-bottom: 8px; }
+.photo-panel .option-subtitle { margin: 6px 0 3px 0; }
+.photo-bar {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    translate: -50% 0;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 26px;
+}
+.photo-bar > Button { margin: 0 4px; }

@@ -46,6 +46,8 @@ namespace AvaTrack.Editor
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
             PlayerSettings.resizableWindow = true;
+            // DwmExtendFrameIntoClientArea per-pixel alpha requires DX11 BitBlt swapchain (not Flip Model).
+            PlayerSettings.useFlipModelSwapchain = false;
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },

@@ -285,13 +285,62 @@ namespace AvaTrack.Avatars
                 return;
             }
 
+            Transform handBone = GetBone(isRight ? HumanBodyBones.RightHand : HumanBodyBones.LeftHand);
+            Transform middle = GetBone(isRight ? HumanBodyBones.RightMiddleProximal : HumanBodyBones.LeftMiddleProximal);
+            Transform index = GetBone(isRight ? HumanBodyBones.RightIndexProximal : HumanBodyBones.LeftIndexProximal);
+            Transform little = GetBone(isRight ? HumanBodyBones.RightLittleProximal : HumanBodyBones.LeftLittleProximal);
+
+            bool hasPalmFrame = handBone != null && middle != null && index != null && little != null;
+            Vector3 fingerCurlAxisWorld = Vector3.zero;
+            Vector3 thumbCurlAxisWorld = Vector3.zero;
+
+            if (hasPalmFrame)
+            {
+                Vector3 forward = (middle.position - handBone.position).normalized;
+                Vector3 across = index.position - little.position;
+                Vector3 palmUp = Vector3.Cross(forward, across);
+                if (isRight) palmUp = -palmUp;
+
+                Vector3 palmDown = -palmUp.normalized;
+                Vector3 axis = Vector3.Cross(forward, palmDown);
+                if (axis.sqrMagnitude > 1e-6f)
+                {
+                    fingerCurlAxisWorld = axis.normalized;
+                    thumbCurlAxisWorld = Vector3.Slerp(fingerCurlAxisWorld, palmUp.normalized, 0.35f).normalized;
+                }
+                else
+                {
+                    hasPalmFrame = false;
+                }
+            }
+
             for (int finger = 0; finger < 5; finger++)
             {
+                for (int joint = 0; joint < 3; joint++)
+                {
+                    Reset(FingerBone(isRight, finger, joint));
+                }
+
                 float curl = curls[finger];
+                if (curl <= 0.001f) continue;
+
                 for (int joint = 0; joint < 3; joint++)
                 {
                     float angle = curl * (joint == 0 ? 55f : joint == 1 ? 65f : 40f);
-                    ApplyDelta(FingerBone(isRight, finger, joint), Quaternion.AngleAxis(angle, FingerCurlAxis));
+                    HumanBodyBones bone = FingerBone(isRight, finger, joint);
+                    if (hasPalmFrame)
+                    {
+                        Transform t = GetBone(bone);
+                        if (t != null)
+                        {
+                            Vector3 worldAxis = finger == 0 ? thumbCurlAxisWorld : fingerCurlAxisWorld;
+                            t.rotation = Quaternion.AngleAxis(angle, worldAxis) * t.rotation;
+                        }
+                    }
+                    else
+                    {
+                        ApplyDelta(bone, Quaternion.AngleAxis(angle, FingerCurlAxis));
+                    }
                 }
             }
         }

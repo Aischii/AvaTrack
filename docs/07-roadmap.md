@@ -14,8 +14,9 @@ In this order:
    - [ ] Mic lip sync with a real voice, and expression hotkeys while OBS or a game is focused.
    - [ ] VMC receive from a real sender.
    - [ ] Motion capture: record a live take, then open the `.vrma` in a VRM app and the `.bvh` in Blender.
+   - [ ] Desktop overlay: build player (`AvaTrack.exe`), enter Desktop Overlay, drag the avatar, and test `Alt + O` click-through over another window.
 2. **Real VRChat avatars** (§2.3): export three with the real SDK. The same avatars can check VRCFT mode (§3.5).
-3. **Rest of Milestone 3** (§3.2): radial wheel, desktop overlay, photo studio.
+3. **Rest of Milestone 3** (§3.2): VMC sending + fingers in VMC receive (radial wheel, photo studio, and desktop overlay are now built).
 4. **Milestone 4**: performance, error handling and an installer.
 
 ## Milestone 0 — Technical Validation Spike
@@ -93,7 +94,7 @@ In this order:
 # Manual: 15 s of OpenSeeFace on the first webcam, with someone in front of it.
 ./scripts/run-unity-verify.ps1 -ExecuteMethod AvaTrack.Editor.OpenSeeFaceLiveCheck.Run
 ```
-Latest results: M3 108, tracking stability 84 and motion capture 32 checks, all passing (17 December 2026).
+Latest results: M3 130 (includes M3.2 radial wheel, photo studio, and desktop overlay), tracking stability 84 and motion capture 32 checks, all passing (17 December 2026).
 
 Reports are written to `unity-app/artifacts/verification/*.json`.
 
@@ -127,11 +128,11 @@ The bottom bar, cards and checklist described here were later replaced by the si
 - Next for hands (deferred): finger spread/splay and a proper thumb axis.
 
 ### 3.2 Remaining
-- [ ] Expression Radial Wheel (`Tab`) + Hand Gesture strip (`1`–`8`).
+- [x] Expression Radial Wheel (`Tab`) + Hand Gesture strip (`1`–`8`) (`ExpressionWheelOverlay`, `Painter2D` 8-slice ring, category tabs, paging, Left/Right/Both targets).
 - [x] Face range sliders, lip-sync mic, webcam device and resolution. *(One Euro values stay as presets.)*
 - [x] Virtual webcam: built in §3.4 phase 4; test in a real app pending.
-- [ ] Win32 transparent click-through Desktop Overlay (`Alt + O`).
-- [ ] **Thumbnail / Photo Studio Mode** (pose freeze/presets, 3-point lighting rig, FOV/view save, rule-of-thirds guide).
+- [x] Win32 transparent click-through Desktop Overlay (`Alt + O`) (`DesktopOverlayController`, Output tab card + overlay pill; live standalone player test pending).
+- [x] **Thumbnail / Photo Studio Mode** (`PhotoStudioOverlay`, `PhotoPosePresets`, `WindowsClipboard`: freeze/3s/5s timer, 6 pose presets, expression & Look-At-Camera overrides, FOV `10°–60°`, Rule-of-Thirds grid, lighting sync, 1080p/4K PNG + clipboard copy).
 - [x] VMC receive (§3.4 phase 4).
 - [ ] VMC sending, and fingers in VMC receive.
 - **Exit Criteria**: A first-time user can launch AvaTrack, drop an avatar, calibrate in 1 click, and send a transparent feed to OBS (or export a 4K thumbnail PNG) without touching Advanced settings.

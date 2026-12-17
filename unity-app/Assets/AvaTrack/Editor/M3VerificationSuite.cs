@@ -45,7 +45,8 @@ namespace AvaTrack.Editor
             "spout-btn", "png-btn", "output-resolution", "output-background",
             "mode-simple-btn", "mode-advanced-btn", "theme-dark-btn", "theme-light-btn", "autohide-toggle", "shortcut-list",
             "bottom-bar",
-            "live-calibrate", "live-away", "live-photo", "live-record", "live-golive", "live-hide",
+            "live-calibrate", "live-away", "live-expressions", "live-photo", "live-record", "live-golive", "live-hide",
+            "overlay-btn", "overlay-clickthrough-toggle", "overlay-pill", "overlay-pill-clickthrough", "overlay-pill-exit",
             "start-menu", "menu-folder-btn", "menu-avatar-btn", "menu-last-btn", "menu-last-hint",
             "menu-library", "menu-library-title", "menu-library-list", "menu-back-btn", "back-to-menu-btn",
             "record-still-btn", "record-moving-btn", "debug-log-toggle", "debug-log-status",
@@ -54,7 +55,7 @@ namespace AvaTrack.Editor
 
         private static readonly string[] IconNames =
         {
-            "avatar", "tracking", "output", "settings", "calibrate", "away", "photo", "golive", "hide", "close", "check",
+            "avatar", "tracking", "output", "settings", "calibrate", "away", "expressions", "photo", "golive", "hide", "close", "check",
         };
 
         private static readonly List<string> Passed = new List<string>();
@@ -146,6 +147,10 @@ namespace AvaTrack.Editor
                 "no top bar or docked side panels (viewport is full-window)");
 
             string tokens = File.ReadAllText("Assets/AvaTrack/UI/Styles/AvaTrackTokens.uss");
+            string darkUss = File.ReadAllText("Assets/AvaTrack/UI/Styles/AvaTrackDark.uss");
+            string lightUss = File.ReadAllText("Assets/AvaTrack/UI/Styles/AvaTrackLight.uss");
+            Check(!tokens.Contains(":not(") && !darkUss.Contains(":not(") && !lightUss.Contains(":not("),
+                "USS files contain zero :not() selectors (Unity USS requirement)");
             Check(tokens.Contains(".mode-simple .advanced-only") && tokens.Contains(".studio-root.is-idle .chrome"),
                 "USS hides advanced-only in Simple and fades chrome when idle");
 
@@ -463,8 +468,94 @@ namespace AvaTrack.Editor
             RunArmAndHandAiming(session);
             RunCameraPreview(session, controller, root);
             RunCalibrationWizard(session, controller, root);
+            RunMilestone32Checks(session, controller, root, dir);
 
             session.Host.Unload();
+        }
+
+        private static void RunMilestone32Checks(StudioSession session, StudioUIController controller, VisualElement root, string dir)
+        {
+            // 1. Expression Radial Wheel + Hand Gesture Strip
+            Check(controller.Wheel != null && !controller.Wheel.IsOpen, "expression wheel starts closed");
+            controller.ToggleWheel();
+            Check(controller.Wheel.IsOpen && root.ClassListContains("is-wheel-open") && root.Q("live-expressions").ClassListContains("is-active"),
+                "expression wheel opens and activates live-bar button");
+            Check(controller.Wheel.SliceCount > 0, $"expression wheel populated ({controller.Wheel.SliceCount} slices on page 1)");
+
+            controller.Wheel.SelectCategory("Expressions");
+            bool triggered = controller.Wheel.TriggerSlice(0);
+            string firstExprId = session.Host.Current.Expressions[0].Id;
+            Check(triggered && session.IsExpressionActive(firstExprId),
+                "clicking radial wheel slice toggles avatar expression");
+
+            Check(controller.Wheel.HandleNumberKey(5) && session.LeftHandGesture == HandGesture.Victory && session.RightHandGesture == HandGesture.Victory,
+                "wheel number key 5 sets Victory hand gesture on both hands");
+            session.SetHandGesture(true, HandGesture.ThumbsUp);
+            Check(session.LeftHandGesture == HandGesture.ThumbsUp && session.RightHandGesture == HandGesture.Victory,
+                "independent Left/Right hand gesture override works");
+
+            controller.Wheel.ResetAll();
+            Check(!session.IsExpressionActive(firstExprId) && session.LeftHandGesture == null && session.RightHandGesture == null,
+                "radial wheel Reset All clears expressions and hand gestures");
+            controller.ToggleWheel();
+            Check(!controller.Wheel.IsOpen && !root.ClassListContains("is-wheel-open"), "expression wheel closes cleanly");
+
+            // 2. Thumbnail / Photo Studio Mode
+            controller.TogglePhotoStudio();
+            Check(controller.PhotoStudio != null && controller.PhotoStudio.IsOpen && root.ClassListContains("is-photo-studio"),
+                "Photo Studio opens and hides studio chrome via .is-photo-studio");
+            Check(controller.PhotoStudio.ShowThirdsGrid && root.Q("photo-thirds-grid").style.display == DisplayStyle.Flex,
+                "Rule-of-thirds grid visible by default in Photo Studio");
+
+            session.SetPhotoPose(PhotoPosePreset.Wave);
+            Check(session.PhotoPose == PhotoPosePreset.Wave && session.RightHandGesture == HandGesture.Open,
+                "Wave pose preset activates open right hand gesture");
+            session.SetPhotoPose(PhotoPosePreset.PeaceSign);
+            Check(session.PhotoPose == PhotoPosePreset.PeaceSign && session.RightHandGesture == HandGesture.Victory,
+                "PeaceSign pose preset activates Victory hand gesture");
+
+            session.FreezeCurrentPose();
+            Check(session.PhotoPose == PhotoPosePreset.Frozen, "FreezeCurrentPose switches Photo Studio to Frozen");
+
+            session.SetPhotoLookAtCamera(true);
+            Check(session.PhotoLookAtCamera, "Photo Studio Look-At-Camera toggles cleanly");
+
+            session.SetFieldOfView(15f);
+            Check(Mathf.Abs(session.ViewportCamera.fieldOfView - 15f) < 0.05f
+                  && Mathf.Abs(session.CaptureRig.Camera.fieldOfView - 15f) < 0.05f,
+                "Photo Studio FOV slider syncs ViewportCamera and CaptureRig");
+
+            string photoPng = session.CapturePhotoStudioPng(OutputResolution.Fhd1080, false, Path.Combine(dir, "photo-studio-1080p.png"));
+            PngStats photoStats = Inspect(photoPng);
+            Check(photoStats.Width == 1920 && photoStats.Height == 1080 && photoStats.CornerAlpha == 0,
+                "Photo Studio 1080p PNG stays transparent (Rule-of-Thirds grid excluded from CaptureRig)");
+
+            controller.TogglePhotoStudio();
+            Check(!controller.PhotoStudio.IsOpen && !root.ClassListContains("is-photo-studio"),
+                "Photo Studio closes cleanly and restores live studio bar");
+
+            // 3. Win32 Desktop Overlay & Alt+O Click-Through
+            session.SetDesktopOverlay(true);
+            controller.Refresh();
+            Check(session.IsDesktopOverlayActive && root.ClassListContains("is-overlay")
+                  && session.ViewportCamera.backgroundColor.a == 0f,
+                "Desktop Overlay sets .is-overlay and clears viewport camera alpha to 0");
+
+            session.Hotkeys.Handle(new[] { "Alt+O" }, session.Host.Profile, (id, on) => { });
+            controller.Refresh();
+            Check(session.IsOverlayClickThrough && root.ClassListContains("is-overlay-clickthrough"),
+                "Alt+O toggles Desktop Overlay click-through and hides overlay pill");
+
+            session.Hotkeys.Handle(new[] { "Alt+O" }, session.Host.Profile, (id, on) => { });
+            controller.Refresh();
+            Check(!session.IsOverlayClickThrough && !root.ClassListContains("is-overlay-clickthrough"),
+                "Second Alt+O restores draggable Desktop Overlay state");
+
+            session.SetDesktopOverlay(false);
+            controller.Refresh();
+            Check(!session.IsDesktopOverlayActive && !root.ClassListContains("is-overlay")
+                  && session.ViewportCamera.backgroundColor.a == 1f,
+                "Exiting Desktop Overlay restores opaque theme viewport backdrop");
         }
 
         private static StartMenuController RunStartMenu(Dictionary<string, object> details, StudioSession session,

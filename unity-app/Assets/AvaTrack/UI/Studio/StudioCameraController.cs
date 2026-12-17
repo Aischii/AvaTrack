@@ -41,6 +41,15 @@ namespace AvaTrack.UI.Studio
         public bool IsCustom { get; private set; }
 
         public Camera Camera => _camera;
+        public float FieldOfView => _camera != null ? _camera.fieldOfView : 28f;
+
+        public void SetFieldOfView(float fov)
+        {
+            if (_camera == null) return;
+            _camera.fieldOfView = Mathf.Clamp(fov, 10f, 60f);
+            IsCustom = true;
+            ViewChanged?.Invoke();
+        }
 
         /// <summary>Places the camera at a pose and orbits around the point <paramref name="distance"/> ahead.</summary>
         public void SetPose(Vector3 position, Quaternion rotation, float distance, float fieldOfView, bool isCustom)

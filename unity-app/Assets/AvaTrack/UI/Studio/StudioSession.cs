@@ -41,6 +41,10 @@ namespace AvaTrack.UI.Studio
         private readonly UnifiedUpperBodyFrame _body = new UnifiedUpperBodyFrame();
         private readonly PngCaptureService _png = new PngCaptureService();
         private readonly CalibrationController _calibration = new CalibrationController();
+        private readonly DesktopOverlayController _overlay = new DesktopOverlayController();
+        private readonly UnifiedFaceFrame _photoFace = new UnifiedFaceFrame();
+        private readonly UnifiedUpperBodyFrame _photoBody = new UnifiedUpperBodyFrame();
+        private readonly HashSet<string> _activeExpressions = new HashSet<string>();
 
         private IFacialMocapUdpSource _iphone;
         private TrackingFusionRouter _router;
@@ -479,8 +483,13 @@ namespace AvaTrack.UI.Studio
                 return;
             }
             if (id == ExpressionHotkeys.Recenter) Recenter();
-            else if (id == ExpressionHotkeys.ClearExpressions) SetStatus("Expressions cleared", false);
+            else if (id == ExpressionHotkeys.ClearExpressions)
+            {
+                _activeExpressions.Clear();
+                SetStatus("Expressions cleared", false);
+            }
             else if (id == ExpressionHotkeys.RecordMotion) ToggleMotionRecording();
+            else if (id == ExpressionHotkeys.ToggleOverlayClickThrough && IsDesktopOverlayActive) ToggleOverlayClickThrough();
             Changed?.Invoke();
         }
 
@@ -1013,6 +1022,319 @@ namespace AvaTrack.UI.Studio
             }
         }
 
+        // ---- Expressions & Hand Gestures (Radial Wheel / Strip) -------------------------------
+
+        public HandGesture? LeftHandGesture { get; private set; }
+        public HandGesture? RightHandGesture { get; private set; }
+
+        public bool IsExpressionActive(string expressionId) =>
+            !string.IsNullOrEmpty(expressionId) && (_activeExpressions.Contains(expressionId) || Hotkeys.IsActive(expressionId));
+
+        public void SetExpression(string expressionId, float weight, bool active)
+        {
+            if (string.IsNullOrEmpty(expressionId) || !HasAvatar) return;
+            if (active) _activeExpressions.Add(expressionId);
+            else _activeExpressions.Remove(expressionId);
+
+            _host.SetExpression(expressionId, weight, active);
+            Hotkeys.SyncActive(expressionId, active);
+            Changed?.Invoke();
+        }
+
+        public void ClearAllExpressions()
+        {
+            if (HasAvatar)
+            {
+                foreach (var item in _host.Current.Expressions)
+                {
+                    _host.SetExpression(item.Id, 0f, false);
+                }
+            }
+            _activeExpressions.Clear();
+            Hotkeys.ClearAll((id, on) => { if (HasAvatar) _host.SetExpression(id, 0f, on); });
+            ClearHandGestures();
+            if (!string.IsNullOrEmpty(PhotoExpressionId))
+            {
+                PhotoExpressionId = string.Empty;
+                PhotoExpressionWeight = 1f;
+            }
+            SetStatus("Expressions and gestures cleared", false);
+            Changed?.Invoke();
+        }
+
+        public void SetHandGesture(bool isLeftHand, HandGesture? gesture)
+        {
+            if (isLeftHand) LeftHandGesture = gesture;
+            else RightHandGesture = gesture;
+            _host?.SetHandGestureOverride(isLeftHand, gesture);
+            Changed?.Invoke();
+        }
+
+        public void SetBothHandGestures(HandGesture? gesture)
+        {
+            LeftHandGesture = gesture;
+            RightHandGesture = gesture;
+            if (_host != null)
+            {
+                _host.SetHandGestureOverride(true, gesture);
+                _host.SetHandGestureOverride(false, gesture);
+            }
+            Changed?.Invoke();
+        }
+
+        public void ClearHandGestures()
+        {
+            LeftHandGesture = null;
+            RightHandGesture = null;
+            if (_host != null)
+            {
+                _host.SetHandGestureOverride(true, null);
+                _host.SetHandGestureOverride(false, null);
+            }
+            Changed?.Invoke();
+        }
+
+        // ---- Thumbnail / Photo Studio Mode ------------------------------------------------------
+
+        public bool IsPhotoStudioOpen { get; private set; }
+        public PhotoPosePreset PhotoPose { get; private set; } = PhotoPosePreset.Live;
+        public bool PhotoLookAtCamera { get; private set; }
+        public string PhotoExpressionId { get; private set; } = string.Empty;
+        public float PhotoExpressionWeight { get; private set; } = 1f;
+        public float PhotoFreezeCountdown { get; private set; } = -1f;
+
+        public void EnterPhotoStudio()
+        {
+            if (IsPhotoStudioOpen) return;
+            IsPhotoStudioOpen = true;
+            PhotoPose = IsTracking ? PhotoPosePreset.Live : PhotoPosePreset.NeutralStand;
+            if (!IsTracking) ApplyPhotoPresetPose(PhotoPosePreset.NeutralStand);
+            Changed?.Invoke();
+        }
+
+        public void ExitPhotoStudio()
+        {
+            if (!IsPhotoStudioOpen) return;
+            IsPhotoStudioOpen = false;
+            PhotoFreezeCountdown = -1f;
+            PhotoPose = PhotoPosePreset.Live;
+            PhotoLookAtCamera = false;
+            if (!string.IsNullOrEmpty(PhotoExpressionId) && HasAvatar)
+            {
+                _host.SetExpression(PhotoExpressionId, 0f, false);
+            }
+            PhotoExpressionId = string.Empty;
+            if (!IsTracking && HasAvatar)
+            {
+                _host.Current.ResetToDefaultPose();
+            }
+            Changed?.Invoke();
+        }
+
+        public void SetPhotoPose(PhotoPosePreset preset)
+        {
+            PhotoFreezeCountdown = -1f;
+            PhotoPose = preset;
+            if (preset == PhotoPosePreset.Frozen)
+            {
+                FreezeCurrentPose();
+                return;
+            }
+            if (preset != PhotoPosePreset.Live)
+            {
+                ApplyPhotoPresetPose(preset);
+            }
+            Changed?.Invoke();
+        }
+
+        public void FreezeCurrentPose()
+        {
+            PhotoFreezeCountdown = -1f;
+            PhotoPose = PhotoPosePreset.Frozen;
+            CopyFaceFrame(_face, _photoFace);
+            CopyBodyFrame(_body, _photoBody);
+            if (!_photoFace.IsValid) _photoFace.IsValid = true;
+            if (!_photoBody.IsValid) _photoBody.IsValid = true;
+            SetStatus("Pose frozen for Photo Studio", false);
+            Changed?.Invoke();
+        }
+
+        public void StartPhotoFreezeTimer(float seconds)
+        {
+            PhotoFreezeCountdown = Mathf.Max(0.5f, seconds);
+            SetStatus($"Freezing pose in {Mathf.CeilToInt(PhotoFreezeCountdown)} s…", false);
+            Changed?.Invoke();
+        }
+
+        public void SetPhotoExpression(string expressionId, float weight)
+        {
+            if (HasAvatar && !string.IsNullOrEmpty(PhotoExpressionId) && PhotoExpressionId != expressionId)
+            {
+                _host.SetExpression(PhotoExpressionId, 0f, false);
+            }
+
+            PhotoExpressionId = expressionId ?? string.Empty;
+            PhotoExpressionWeight = Mathf.Clamp01(weight);
+            if (HasAvatar && !string.IsNullOrEmpty(PhotoExpressionId))
+            {
+                _host.SetExpression(PhotoExpressionId, PhotoExpressionWeight, PhotoExpressionWeight > 0.001f);
+            }
+            Changed?.Invoke();
+        }
+
+        public void SetPhotoLookAtCamera(bool enabled)
+        {
+            PhotoLookAtCamera = enabled;
+            Changed?.Invoke();
+        }
+
+        public void SetFieldOfView(float fov)
+        {
+            CameraController?.SetFieldOfView(fov);
+            Changed?.Invoke();
+        }
+
+        public string CapturePhotoStudioPng(OutputResolution resolution, bool copyToClipboard, string outputPath = null)
+        {
+            if (_captureRig == null) return null;
+
+            try
+            {
+                _captureRig.SyncToFollowCamera();
+                var req = new ThumbnailCaptureRequest
+                {
+                    Resolution = resolution,
+                    TransparentBackground = _captureRig.Background == BackgroundMode.Transparent,
+                    FallbackBackgroundColor = CaptureRig.ClearColorFor(_captureRig.Background, _captureRig.SolidColor),
+                    OutputFilePath = outputPath ?? string.Empty,
+                    CopyToClipboard = copyToClipboard,
+                };
+
+                if (copyToClipboard && string.IsNullOrEmpty(outputPath))
+                {
+                    var (_, copied) = _png.CaptureToClipboard(_captureRig.Camera, req);
+                    SetStatus(copied ? "Copied transparent PNG to clipboard" : "Rendered PNG (clipboard unavailable)", !copied);
+                    return null;
+                }
+
+                LastCapturePath = _png.CaptureToFile(_captureRig.Camera, req);
+                SetStatus(copyToClipboard
+                    ? $"Saved & copied {Path.GetFileName(LastCapturePath)}"
+                    : $"Saved {Path.GetFileName(LastCapturePath)}", false);
+                return LastCapturePath;
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Photo Studio capture failed: " + ex.Message, true);
+                Debug.LogException(ex);
+                return null;
+            }
+            finally
+            {
+                Changed?.Invoke();
+            }
+        }
+
+        private void ApplyPhotoPresetPose(PhotoPosePreset preset)
+        {
+            _photoFace.Clear();
+            _photoFace.IsValid = true;
+            PhotoPosePresets.ApplyPreset(preset, _photoBody, out HandGesture? lg, out HandGesture? rg);
+            LeftHandGesture = lg;
+            RightHandGesture = rg;
+            if (_host != null)
+            {
+                _host.SetHandGestureOverride(true, lg);
+                _host.SetHandGestureOverride(false, rg);
+            }
+        }
+
+        private static void CopyFaceFrame(UnifiedFaceFrame src, UnifiedFaceFrame dst)
+        {
+            dst.Clear();
+            if (src == null) return;
+            Array.Copy(src.Blendshapes, dst.Blendshapes, src.Blendshapes.Length);
+            dst.HeadRotation = src.HeadRotation;
+            dst.HeadPosition = src.HeadPosition;
+            dst.LeftEyeRotation = src.LeftEyeRotation;
+            dst.RightEyeRotation = src.RightEyeRotation;
+            dst.TimestampSeconds = src.TimestampSeconds;
+            dst.Confidence = src.Confidence;
+            dst.IsValid = src.IsValid;
+        }
+
+        private static void CopyBodyFrame(UnifiedUpperBodyFrame src, UnifiedUpperBodyFrame dst)
+        {
+            if (src == null) return;
+            dst.SpineRotation = src.SpineRotation;
+            dst.ChestRotation = src.ChestRotation;
+            dst.NeckRotation = src.NeckRotation;
+            dst.HeadRotation = src.HeadRotation;
+            dst.RootPositionOffset = src.RootPositionOffset;
+            dst.LeftShoulderRotation = src.LeftShoulderRotation;
+            dst.LeftUpperArmRotation = src.LeftUpperArmRotation;
+            dst.LeftLowerArmRotation = src.LeftLowerArmRotation;
+            dst.RightShoulderRotation = src.RightShoulderRotation;
+            dst.RightUpperArmRotation = src.RightUpperArmRotation;
+            dst.RightLowerArmRotation = src.RightLowerArmRotation;
+            CopyHand(src.LeftHand, dst.LeftHand);
+            CopyHand(src.RightHand, dst.RightHand);
+            dst.TimestampSeconds = src.TimestampSeconds;
+            dst.Confidence = src.Confidence;
+            dst.IsValid = src.IsValid;
+        }
+
+        private static void CopyHand(HandPoseFrame src, HandPoseFrame dst)
+        {
+            dst.IsTracked = src.IsTracked;
+            dst.Confidence = src.Confidence;
+            dst.WristRotation = src.WristRotation;
+            dst.WristPosition = src.WristPosition;
+            Array.Copy(src.FingerRotations, dst.FingerRotations, src.FingerRotations.Length);
+        }
+
+        // ---- Desktop Overlay (Win32 transparent + Alt+O click-through) ------------------------
+
+        public DesktopOverlayController Overlay => _overlay;
+        public bool IsDesktopOverlayActive => _overlay.IsOverlayActive;
+        public bool IsOverlayClickThrough => _overlay.IsClickThrough;
+
+        public void SetDesktopOverlay(bool active)
+        {
+            if (IsDesktopOverlayActive == active) return;
+            if (active && IsPhotoStudioOpen) ExitPhotoStudio();
+            _overlay.SetOverlay(active);
+            if (!active)
+            {
+                SetStatus("Desktop overlay exited", false);
+            }
+            else
+            {
+                string key = Hotkeys.Global.TryGetValue(ExpressionHotkeys.ToggleOverlayClickThrough, out string k) && !string.IsNullOrEmpty(k) ? k : "Alt+O";
+                SetStatus($"Desktop overlay active — drag avatar to move, {key} for click-through", false);
+            }
+            Changed?.Invoke();
+        }
+
+        public void SetOverlayClickThrough(bool clickThrough)
+        {
+            _overlay.SetClickThrough(clickThrough);
+            Changed?.Invoke();
+        }
+
+        public void ToggleOverlayClickThrough()
+        {
+            if (!IsDesktopOverlayActive) return;
+            _overlay.ToggleClickThrough();
+            SetStatus(_overlay.IsClickThrough ? "Click-through on" : "Click-through off", false);
+            Changed?.Invoke();
+        }
+
+        public void BeginOverlayWindowDrag()
+        {
+            _overlay.BeginWindowDrag();
+        }
+
         /// <summary>Saves a transparent PNG of the current frame. Returns the path, or null on failure.</summary>
         public string CapturePng(OutputResolution resolution, string outputPath = null)
         {
@@ -1314,11 +1636,21 @@ namespace AvaTrack.UI.Studio
                 SaveView();
             }
 
+            if (PhotoFreezeCountdown > 0f)
+            {
+                PhotoFreezeCountdown -= Time.unscaledDeltaTime;
+                if (PhotoFreezeCountdown <= 0f)
+                {
+                    FreezeCurrentPose();
+                }
+            }
+
             if (_recorder != null && _recorder.IsFull) StopLandmarkRecording();
 
             if (_router == null)
             {
                 UpdateDebugLog();
+                ApplyPhotoStudioStaticPoseIfNeeded();
                 return;
             }
 
@@ -1339,8 +1671,22 @@ namespace AvaTrack.UI.Studio
 
             if (_host != null && _host.IsLoaded)
             {
-                if (_face.IsValid) _host.ApplyFaceFrame(_face);
-                if (_body.IsValid) _host.ApplyBodyFrame(_body);
+                if (IsPhotoStudioOpen && PhotoPose != PhotoPosePreset.Live)
+                {
+                    ApplyPhotoStudioStaticPoseIfNeeded();
+                }
+                else
+                {
+                    if (PhotoLookAtCamera && _viewportCamera != null)
+                    {
+                        Transform head = _host.Current.HumanoidAnimator != null
+                            ? _host.Current.HumanoidAnimator.GetBoneTransform(HumanBodyBones.Head)
+                            : null;
+                        PhotoPosePresets.ApplyLookAtCamera(head, _viewportCamera.transform, _face);
+                    }
+                    if (_face.IsValid) _host.ApplyFaceFrame(_face);
+                    if (_body.IsValid) _host.ApplyBodyFrame(_body);
+                }
             }
 
             UpdateDebugLog();
@@ -1353,9 +1699,26 @@ namespace AvaTrack.UI.Studio
             }
         }
 
+        private void ApplyPhotoStudioStaticPoseIfNeeded()
+        {
+            if (!IsPhotoStudioOpen || PhotoPose == PhotoPosePreset.Live || _host == null || !_host.IsLoaded) return;
+
+            if (PhotoLookAtCamera && _viewportCamera != null)
+            {
+                Transform head = _host.Current.HumanoidAnimator != null
+                    ? _host.Current.HumanoidAnimator.GetBoneTransform(HumanBodyBones.Head)
+                    : null;
+                PhotoPosePresets.ApplyLookAtCamera(head, _viewportCamera.transform, _photoFace);
+            }
+
+            if (_photoFace.IsValid) _host.ApplyFaceFrame(_photoFace);
+            if (_photoBody.IsValid) _host.ApplyBodyFrame(_photoBody);
+        }
+
         private void OnDestroy()
         {
             // Closing the app must not lose the take.
+            _overlay.Dispose();
             StopMotionRecording();
             try { _motionSave?.Wait(); }
             catch (AggregateException ex) { Debug.LogException(ex); }

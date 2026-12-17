@@ -97,18 +97,28 @@ namespace AvaTrack.UI.Studio
 
         public bool IsActive(string expressionId) => _active.TryGetValue(expressionId, out bool a) && a;
 
-        // ---- App-wide actions (not per avatar) ----
-        public const string Recenter = "@recenter", ClearExpressions = "@clear", RecordMotion = "@record";
-        public static readonly string[] ActionIds = { Recenter, ClearExpressions, RecordMotion };
-        public static string ActionLabel(string id) => id == Recenter ? "Re-center head"
-            : id == ClearExpressions ? "Clear expressions" : "Start / stop recording";
+        public void SyncActive(string expressionId, bool active)
+        {
+            if (string.IsNullOrEmpty(expressionId)) return;
+            _active[expressionId] = active;
+            Changed?.Invoke();
+        }
 
-        /// <summary>Action id → combo (empty = none). Defaults: Ctrl+Shift+R, Ctrl+Shift+E, Ctrl+Shift+F9.</summary>
+        // ---- App-wide actions (not per avatar) ----
+        public const string Recenter = "@recenter", ClearExpressions = "@clear", RecordMotion = "@record", ToggleOverlayClickThrough = "@overlay-clickthrough";
+        public static readonly string[] ActionIds = { Recenter, ClearExpressions, RecordMotion, ToggleOverlayClickThrough };
+        public static string ActionLabel(string id) => id == Recenter ? "Re-center head"
+            : id == ClearExpressions ? "Clear expressions"
+            : id == RecordMotion ? "Start / stop recording"
+            : "Toggle overlay click-through";
+
+        /// <summary>Action id → combo (empty = none). Defaults: Ctrl+Shift+R, Ctrl+Shift+E, Ctrl+Shift+F9, Alt+O.</summary>
         public Dictionary<string, string> Global { get; } = new Dictionary<string, string>
         {
             { Recenter, "Ctrl+Shift+R" },
             { ClearExpressions, "Ctrl+Shift+E" },
             { RecordMotion, "Ctrl+Shift+F9" },
+            { ToggleOverlayClickThrough, "Alt+O" },
         };
 
         /// <summary>Raised with an action id when its hotkey is pressed, and after a global binding changes (id null).</summary>

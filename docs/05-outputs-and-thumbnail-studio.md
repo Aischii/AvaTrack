@@ -19,7 +19,7 @@ Every output comes from a separate capture camera (`CaptureRig`), not from the w
 | **Transparent PNG** | Done | `Ctrl + P` renders off-screen at the output size and saves to `Pictures/AvaTrack/`. |
 | **AvaTrack Camera** | Built, not yet confirmed in an app | Windows 11 virtual webcam, see §2.1 |
 | **Motion capture** | Built, not yet tried in a live session | Saves `.vrma` and `.bvh`, see §2.2 |
-| **Transparent desktop overlay** | Planned | Borderless always-on-top window with `Alt + O` click-through |
+| **Transparent desktop overlay** | Built (`DesktopOverlayController`); borderless `WS_EX_TOPMOST` + `Alt + O` click-through needs live Windows player test | Borderless always-on-top transparent window with `Alt + O` click-through and avatar drag |
 | **VMC / OSC sending** | Planned | AvaTrack receives VMC today ([03 §5](03-tracking-and-calibration.md#5-vmc-receive)) but doesn't send it |
 
 ### 2.1 AvaTrack Camera
@@ -55,22 +55,18 @@ Output tab → **Record**, the red dot in the live bar, or `Ctrl + Shift + F9`. 
 
 ---
 
-## 3. Thumbnail / Photo Studio Mode — planned
+## 3. Thumbnail / Photo Studio Mode
 
-Not built yet. Available today: transparent PNG up to 4K, a saved view per avatar, and the lighting presets in the Look card ([10](10-face-modes-and-look.md#look)). The rest of this section is the design.
-
-Designed so creators can produce clean **YouTube/Twitch thumbnails** directly inside AvaTrack without opening Blender or Unity Editor:
+Clicking `[Photo]` in the live bar opens **Photo Studio Mode** (`Ctrl + P` stays a quick snapshot anywhere):
 
 1. **Freeze / Pose Control**:
-   - **Freeze Live Frame**: Captures your current tracked pose + expression at the exact moment you press `Freeze` (or on a `3s` / `5s` timer).
+   - **Freeze Live Frame**: Instant `[Freeze live]` or `3s` / `5s` countdown timer.
    - **Built-in Pose Presets**: `Neutral Stand`, `Wave`, `Peace Sign`, `Thinking`, `Portrait Lean`, `Hands on Hips`.
 2. **Expression & Eye Gaze Override**:
-   - Dial in smile/wink/blush weights and optionally lock eyes to **Look At Camera** (`Gaze Target = Main Capture Camera`).
-3. **3-Point Studio Lighting Rig**:
-   - **Key Light** (intensity, warm/cool color temp, azimuth/elevation).
-   - **Fill Light** (soft shadow lift).
-   - **Rim Light** (accent color + intensity to make the character pop off dark/bright YouTube thumbnails).
+   - Pick any expression + adjust blend strength (`0–100%`) and toggle **Look at camera** (`PhotoPosePresets.ApplyLookAtCamera`).
+3. **Studio Lighting**:
+   - `Look` preset (`Studio` / `Soft` / `Dramatic` / `Flat`) + `Rim light` intensity slider synced with `StudioLook`.
 4. **Camera Framing**:
-   - `FOV` slider (`10°` telephoto portrait look to `50°` dynamic wide shot), pan/orbit/zoom, `Rule of Thirds` guide overlay (excluded from PNG output), and **Save / Restore Camera View**.
-5. **High-Res PNG Export**:
-   - Off-screen Capture Camera renders at **`1920x1080`**, **`2560x1440`**, or **`3840x2160` (4K)** with `MSAA 4x/8x` and writes a lossless **RGBA PNG** directly to `Pictures/AvaTrack/` (plus optional "Copy to Clipboard" button).
+   - `FOV` slider (`10°–60°`), viewport pan/orbit/zoom, `Rule of thirds grid` guide overlay (culled from PNG output), and `[Save view]` / `[Reset view]`.
+5. **High-Res PNG Export & Clipboard**:
+   - `[Save 1080p PNG]`, `[Save 4K PNG]`, and `[Copy PNG]` (copies transparent RGBA PNG directly to the Windows clipboard via `WindowsClipboard`).

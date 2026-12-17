@@ -256,6 +256,16 @@
                         <ui:VisualElement name="motion-hotkey-list" />
                         <ui:Label text="Records your avatar's motion and saves two files in Documents/AvaTrack/Motion: .vrma for VRM apps (body, fingers, gaze, expressions) and .bvh for Blender and other 3D tools (body and fingers; import into Blender with Scale 0.01). Up to 10 minutes." class="option-help" />
                     </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Desktop overlay" class="option-title" />
+                        <ui:Label name="overlay-status" text="Windowed studio" class="muted" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="overlay-btn" text="Enter desktop overlay" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:Toggle name="overlay-clickthrough-toggle" label="Click-through (Alt+O)" />
+                        <ui:VisualElement name="overlay-hotkey-list" />
+                        <ui:Label text="Makes the window borderless, transparent and always on top. Drag the avatar to move it; Alt+O passes clicks to windows behind." class="option-help" />
+                    </ui:VisualElement>
                     <ui:VisualElement class="option-card advanced-only">
                         <ui:Label text="Resolution" class="option-title" />
                         <ui:DropdownField name="output-resolution" />
@@ -280,6 +290,16 @@
                         <ui:IntegerField name="vmc-port" label="Port" value="39539" />
                         <ui:Label name="vmc-status" text="" class="muted" />
                         <ui:Label text="Face and body from another tracker that sends the VMC protocol (Waidayo, VirtualMotionCapture, XR Animator and others). Set its VMC send address to this PC and the port above. Used by the Auto source and wins over the iPhone and webcam while it sends." class="option-help" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="option-card">
+                        <ui:Label text="Desktop overlay" class="option-title" />
+                        <ui:Label name="overlay-status" text="Windowed studio" class="muted" />
+                        <ui:VisualElement class="button-row">
+                            <ui:Button name="overlay-btn" text="Enter desktop overlay" class="secondary" />
+                        </ui:VisualElement>
+                        <ui:Toggle name="overlay-clickthrough-toggle" label="Click-through (Alt+O)" />
+                        <ui:VisualElement name="overlay-hotkey-list" />
+                        <ui:Label text="Makes the window borderless, transparent and always on top. Drag the avatar to move it; Alt+O passes clicks to windows behind." class="option-help" />
                     </ui:VisualElement>
                     <ui:VisualElement class="option-card advanced-only">
                         <ui:Label text="Test recordings" class="option-title" />
@@ -308,7 +328,10 @@
                 <ui:Button name="live-away" class="icon-btn" tooltip="Away (Space)">
                     <ui:VisualElement class="icon icon-away" picking-mode="Ignore" />
                 </ui:Button>
-                <ui:Button name="live-photo" class="icon-btn" tooltip="Save PNG (Ctrl+P)">
+                <ui:Button name="live-expressions" class="icon-btn" tooltip="Expressions &amp; gestures (Tab)">
+                    <ui:VisualElement class="icon icon-expressions" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="live-photo" class="icon-btn" tooltip="Photo Studio (Ctrl+P for quick PNG)">
                     <ui:VisualElement class="icon icon-photo" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="live-record" class="icon-btn" tooltip="Record motion">
@@ -321,6 +344,12 @@
                     <ui:VisualElement class="icon icon-hide" picking-mode="Ignore" />
                 </ui:Button>
             </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Minimal overlay control pill (hidden during click-through). -->
+        <ui:VisualElement name="overlay-pill" class="overlay-pill surface" picking-mode="Ignore">
+            <ui:Button name="overlay-pill-clickthrough" text="Click-through (Alt+O)" class="secondary" />
+            <ui:Button name="overlay-pill-exit" text="Exit overlay" class="primary" />
         </ui:VisualElement>
 
         <!-- ================= Start menu (every launch; "Back to menu" from the Avatar card) ================= -->
